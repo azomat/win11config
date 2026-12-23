@@ -41,6 +41,9 @@ function Set-RegistryValue {
 #region Modules
 
 . .\Remove-OneDrive.ps1
+. .\Remove-WindowsBloatware.ps1
+. .\Set-PrivacyDefaults.ps1
+. .\Install-WingetApps.ps1
 
 #endregion
 
@@ -48,9 +51,9 @@ function Set-RegistryValue {
 
 $modules = @(
     @{ Name = 'OneDrive'; Action = { Remove-OneDrive } }
-    # Add future modules here, e.g.:
-    # @{ Name = 'Bloatware'; Action = { Remove-WindowsBloatware } }
-    # @{ Name = 'Privacy';   Action = { Set-PrivacyDefaults } }
+    @{ Name = 'Bloatware'; Action = { Remove-WindowsBloatware } }
+    @{ Name = 'Privacy';   Action = { Set-PrivacyDefaults } }
+    @{ Name = 'WingetApps';      Action = { Install-WingetApps } }
 )
 
 # Always create the log directory and transcript, even during a -WhatIf dry run
