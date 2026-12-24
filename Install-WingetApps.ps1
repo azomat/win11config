@@ -3,12 +3,26 @@ function Install-WingetApps {
     param(
         # Replace or edit these IDs with your preferred apps (find IDs via: winget search "<name>")
         [string[]]$AppIds = @(
-            '7zip.7zip'
-            'Microsoft.PowerToys'
-            'Notepad++.Notepad++'
-            'VideoLAN.VLC'
-            'Git.Git'
-            'Microsoft.VisualStudioCode'
+            "Open-Shell.Open-Shell-Menu --custom 'ADDLOCAL=StartMenu' "
+            "Microsoft.PowerShell"
+            "Microsoft.WindowsTerminal"
+            "JanDeDobbeleer.OhMyPosh"
+            "Microsoft.PowerToys"
+            "7zip.7zip"
+            "Notepad++.Notepad++"
+            "Brave.Brave"
+            "SiberSystems.RoboForm"
+            "KDE.Okular"
+            "Adobe.Acrobat.Reader.32-bit"
+            "dotPDN.PaintDotNet"
+            "JGraph.Draw"
+            "Inkscape.Inkscape"
+            "VideoLAN.VLC"
+            "Doist.Todoist"
+            "OpenWhisperSystems.Signal"
+            "Telegram.TelegramDesktop"
+            "Git.Git"
+            "Microsoft.VisualStudioCode"
         )
     )
 
