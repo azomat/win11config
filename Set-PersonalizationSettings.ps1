@@ -1,0 +1,139 @@
+function Set-PersonalizationSettings {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+
+    Write-Section 'Applying Windows 11 Personalization Settings'
+
+    $personalizePath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $dwmPath         = 'HKCU:\Software\Microsoft\Windows\DWM'
+    $accentPath      = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
+    $explorerAdvPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    $desktopPath     = 'HKCU:\Control Panel\Desktop'
+    $dshPolicyPath   = 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh'
+
+    # 1. Colors mode: Custom (Windows = Dark, Apps = Light) & disable Transparency effects
+    Write-Host 'Setting Custom color mode (Dark Windows, Light Apps) and disabling transparency...'
+    Set-RegistryValue -Path $personalizePath -Name 'SystemUsesLightTheme' -Value 0 -Type DWord
+    Set-RegistryValue -Path $personalizePath -Name 'AppsUseLightTheme'    -Value 1 -Type DWord
+    Set-RegistryValue -Path $personalizePath -Name 'EnableTransparency'   -Value 0 -Type DWord
+
+    # 2. Accent color: Navy blue (#000080), shown on Start/taskbar and title bars/window borders
+    Write-Host 'Setting Navy blue accent color for Start, taskbar, title bars, and window borders...'
+    # Disable automatic accent color extraction from wallpaper
+    Set-RegistryValue -Path $desktopPath -Name 'AutoColorization' -Value 0 -Type DWord
+
+    # Navy blue (#000080): ABGR = 0xFF800000, ARGB (with DWM alpha 0xC4) = 0xC4000080
+    $navyAbgr = [int]0xFF800000
+    $navyArgb = [int]0xC4000080
+    $navyPalette = [byte[]]@(
+        0x59, 0x59, 0xCC, 0x00, # Light3
+        0x33, 0x33, 0xB3, 0x00, # Light2
+        0x1A, 0x1A, 0x99, 0x00, # Light1
+        0x00, 0x00, 0x80, 0x00, # Base (Navy blue #000080)
+        0x00, 0x00, 0x66, 0x00, # Dark1
+        0x00, 0x00, 0x4D, 0x00, # Dark2
+        0x00, 0x00, 0x33, 0x00, # Dark3
+        0x00, 0x00, 0x80, 0x00  # Accent
+    )
+
+    Set-RegistryValue -Path $dwmPath    -Name 'AccentColor'           -Value $navyAbgr    -Type DWord
+    Set-RegistryValue -Path $dwmPath    -Name 'ColorizationColor'     -Value $navyArgb    -Type DWord
+    Set-RegistryValue -Path $dwmPath    -Name 'ColorizationAfterglow' -Value $navyArgb    -Type DWord
+    Set-RegistryValue -Path $accentPath -Name 'AccentColorMenu'       -Value $navyAbgr    -Type DWord
+    Set-RegistryValue -Path $accentPath -Name 'StartColorMenu'        -Value $navyAbgr    -Type DWord
+    Set-RegistryValue -Path $accentPath -Name 'AccentPalette'         -Value $navyPalette -Type Binary
+
+    # Show accent color on Start & taskbar (Personalize) and title bars & window borders (DWM)
+    Set-RegistryValue -Path $personalizePath -Name 'ColorPrevalence' -Value 1 -Type DWord
+    Set-RegistryValue -Path $dwmPath         -Name 'ColorPrevalence' -Value 1 -Type DWord
+
+    # 3. Desktop background: Solid color, Navy blue (RGB 0 0 128)
+    Write-Host 'Setting desktop background to solid Navy blue...'
+    Set-RegistryValue -Path 'HKCU:\Control Panel\Colors'                                   -Name 'Background'     -Value '0 0 128' -Type String
+    Set-RegistryValue -Path $desktopPath                                                   -Name 'WallPaper'      -Value ''        -Type String
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -Name 'BackgroundType' -Value 1  -Type DWord
+
+    if ($PSCmdlet.ShouldProcess('Desktop Background', 'Apply solid Navy blue desktop background via Win32 API')) {
+        if (-not ('Win32.DesktopPersonalization' -as [type])) {
+            Add-Type -Namespace 'Win32' -Name 'DesktopPersonalization' -MemberDefinition @'
+                [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+                public static extern bool SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
+
+                [DllImport("user32.dll", SetLastError = true)]
+                public static extern bool SetSysColors(int cElements, int[] lpaElements, int[] lpaRgbValues);
+'@
+        }
+
+        # SPI_SETDESKWALLPAPER (0x0014), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE (0x03)
+        [Win32.DesktopPersonalization]::SystemParametersInfo(0x0014, 0, '', 0x03) | Out-Null
+        # COLOR_DESKTOP (1), COLORREF BGR for RGB(0, 0, 128) = 0x00800000
+        [Win32.DesktopPersonalization]::SetSysColors(1, [int[]]@(1), [int[]]@(0x00800000)) | Out-Null
+    }
+
+    # 4. Taskbar: Align left, hide Search box, hide Task View, hide Widgets
+    Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, and Widgets)...'
+    Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarAl'          -Value 0 -Type DWord
+    Set-RegistryValue -Path $explorerAdvPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
+    Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarDa'          -Value 0 -Type DWord
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'SearchboxTaskbarMode' -Value 0 -Type DWord
+    Set-RegistryValue -Path $dshPolicyPath   -Name 'AllowNewsAndInterests' -Value 0 -Type DWord
+
+    # 5. Screensaver: Blank after 10 minutes (600s), require logon on resume
+    Write-Host 'Configuring Blank screensaver (10 minutes, logon screen on resume)...'
+    Set-RegistryValue -Path $desktopPath -Name 'SCRNSAVE.EXE'        -Value 'C:\Windows\System32\scrnsave.scr' -Type String
+    Set-RegistryValue -Path $desktopPath -Name 'ScreenSaveActive'    -Value '1'                                -Type String
+    Set-RegistryValue -Path $desktopPath -Name 'ScreenSaveTimeOut'   -Value '600'                              -Type String
+    Set-RegistryValue -Path $desktopPath -Name 'ScreenSaverIsSecure' -Value '1'                                -Type String
+
+    # 6. Lock screen: Match desktop Navy blue background & remove all lock screen widgets
+    Write-Host 'Setting lock screen background to Navy blue and removing lock screen widgets...'
+    $lockScreenDir  = Join-Path $env:ProgramData 'Win11Config'
+    $lockScreenFile = Join-Path $lockScreenDir 'NavyBlue.png'
+    # 16x16 solid Navy blue (#000080) PNG
+    $navyPngBase64  = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAzSURBVDhPpcixEQAgAAOhjO7mOgDVnwUN2879Q1RERVRERVRERVRERVRERVRERVRERTQPawh/EKotkBwAAAAASUVORK5CYII='
+
+    if ($PSCmdlet.ShouldProcess($lockScreenFile, 'Write solid Navy blue PNG for lock screen')) {
+        if (-not (Test-Path -Path $lockScreenDir)) {
+            New-Item -Path $lockScreenDir -ItemType Directory -Force | Out-Null
+        }
+        [System.IO.File]::WriteAllBytes($lockScreenFile, [Convert]::FromBase64String($navyPngBase64))
+    }
+
+    # Disable Windows Spotlight and lock screen tips/fun facts
+    $cdmPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    Set-RegistryValue -Path $cdmPath -Name 'RotatingLockScreenEnabled'        -Value 0 -Type DWord
+    Set-RegistryValue -Path $cdmPath -Name 'RotatingLockScreenOverlayEnabled' -Value 0 -Type DWord
+    Set-RegistryValue -Path $cdmPath -Name 'SubscribedContent-338387Enabled'  -Value 0 -Type DWord
+
+    # Apply the Navy blue image to the lock screen via PersonalizationCSP
+    $cspPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP'
+    Set-RegistryValue -Path $cspPath -Name 'LockScreenImagePath'   -Value $lockScreenFile -Type String
+    Set-RegistryValue -Path $cspPath -Name 'LockScreenImageUrl'    -Value $lockScreenFile -Type String
+    Set-RegistryValue -Path $cspPath -Name 'LockScreenImageStatus' -Value 1               -Type DWord
+
+    # Remove all lock screen widgets (user setting + 24H2 machine policy)
+    $lockScreenPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lock Screen'
+    Set-RegistryValue -Path $lockScreenPath -Name 'LockScreenWidgetsEnabled'   -Value 0  -Type DWord
+    Set-RegistryValue -Path $lockScreenPath -Name 'DetailedStatusApp'          -Value '' -Type String
+    Set-RegistryValue -Path $dshPolicyPath  -Name 'DisableWidgetsOnLockScreen' -Value 1  -Type DWord
+
+    # 7. Show the full (classic) context menu by default on right-click
+    Write-Host 'Enabling classic full right-click context menu...'
+    $classicMenuPath = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+    Set-RegistryValue -Path $classicMenuPath -Name '(Default)' -Value '' -Type String
+
+    # 8. Disable Dynamic Lighting and foreground app lighting control
+    Write-Host 'Disabling Dynamic Lighting and foreground app lighting control...'
+    $lightingPath = 'HKCU:\Software\Microsoft\Lighting'
+    Set-RegistryValue -Path $lightingPath -Name 'AmbientLightingEnabled'    -Value 0 -Type DWord
+    Set-RegistryValue -Path $lightingPath -Name 'ControlledByForegroundApp' -Value 0 -Type DWord
+
+    # 9. Restart Windows Explorer so taskbar, colors, and context menu changes take effect immediately
+    if ($PSCmdlet.ShouldProcess('explorer', 'Restart Windows Explorer to apply personalization changes')) {
+        Write-Host 'Restarting Windows Explorer...'
+        Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
+        Start-Process 'explorer.exe'
+    }
+
+    Write-Host 'Personalization settings module complete.' -ForegroundColor Green
+}

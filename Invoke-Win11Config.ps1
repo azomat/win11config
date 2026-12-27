@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 
 function Write-Section {
     param([string]$Message)
-    Write-Message -MessageData "`n=== $Message ===" -ForegroundColor Cyan
+    Write-Host "`n=== $Message ===" -ForegroundColor Cyan
 }
 
 function Set-RegistryValue {
@@ -23,7 +23,7 @@ function Set-RegistryValue {
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][string]$Name,
-        [Parameter(Mandatory)]$Value,
+        [Parameter(Mandatory)][AllowEmptyString()]$Value,
         [ValidateSet('String', 'ExpandString', 'DWord', 'QWord', 'Binary', 'MultiString')]
         [string]$Type = 'DWord'
     )
@@ -42,6 +42,7 @@ function Set-RegistryValue {
 
 . .\Set-PrivacyDefaults.ps1
 . .\Set-PowerSettings.ps1
+. .\Set-PersonalizationSettings.ps1
 . .\Remove-OneDrive.ps1
 . .\Remove-WindowsBloatware.ps1
 . .\Install-WingetApps.ps1
@@ -51,11 +52,12 @@ function Set-RegistryValue {
 #region Execution Plan
 
 $modules = @(
-    @{ Name = 'Privacy';    Action = { Set-PrivacyDefaults } }
-    @{ Name = 'Power';      Action = { Set-PowerSettings } }
-    @{ Name = 'OneDrive';   Action = { Remove-OneDrive } }
-    @{ Name = 'Bloatware';  Action = { Remove-WindowsBloatware } }
-    @{ Name = 'WingetApps'; Action = { Install-WingetApps } }
+    @{ Name = 'Privacy';         Action = { Set-PrivacyDefaults } }
+    @{ Name = 'Power';           Action = { Set-PowerSettings } }
+    @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
+    @{ Name = 'OneDrive';        Action = { Remove-OneDrive } }
+    @{ Name = 'Bloatware';       Action = { Remove-WindowsBloatware } }
+    @{ Name = 'WingetApps';      Action = { Install-WingetApps } }
 )
 
 # Always create the log directory and transcript, even during a -WhatIf dry run
