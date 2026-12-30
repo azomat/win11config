@@ -11,13 +11,13 @@ Then extract the zip file to a folder of your choice and run the two main .bat f
 
 ### Execution Policy
 
-If you are running the script on Windows, you may need to change the execution policy to allow the script to run. You can do this by opening Windows PowerShell 5.1 as an administrator and running the following command:
+If you do not use the .bat files but instead decide to directly run the PowerShell scripts, you may need to change the execution policy to allow the script to run. You can do this by opening Windows PowerShell 5.1 as an administrator and running the following command:
 
 ```powershell
 Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope LocalMachine -Force
 ```
 
-Then on PowerShell 7, you can run the following instead (winget installed PowerShell does not allow scope LocalMachine):
+Then after you run the bootstrap script that installs PowerShell 7, you can run the following in PowerShell 7 (winget installed PowerShell 7 does not allow scope LocalMachine):
 
 ```powershell
 Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope CurrentUser -Force
