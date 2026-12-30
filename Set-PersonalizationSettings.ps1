@@ -140,7 +140,19 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneExpandToCurrentFolder' -Value 1 -Type DWord  # Navigation pane: Expand to open folder
     Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneShowAllFolders'        -Value 1 -Type DWord  # Navigation pane: Show all folders
 
-    # 10. Restart Windows Explorer so taskbar, colors, Folder Options, and context menu changes take effect immediately
+    # 10. Time zone (US Eastern - New York) and 24-hour time format
+    Write-Host 'Setting time zone to US Eastern (New York) and configuring 24-hour time format...'
+    if ($PSCmdlet.ShouldProcess('Time Zone', "Set time zone to 'Eastern Standard Time'")) {
+        Set-TimeZone -Id 'Eastern Standard Time'
+    }
+
+    $intlPath = 'HKCU:\Control Panel\International'
+    Set-RegistryValue -Path $intlPath -Name 'sShortTime'  -Value 'HH:mm'    -Type String
+    Set-RegistryValue -Path $intlPath -Name 'sTimeFormat' -Value 'HH:mm:ss' -Type String
+    Set-RegistryValue -Path $intlPath -Name 'iTime'       -Value '1'        -Type String
+    Set-RegistryValue -Path $intlPath -Name 'iTLZero'     -Value '1'        -Type String
+
+    # 11. Restart Windows Explorer so taskbar, colors, Folder Options, time format, and context menu changes take effect immediately
     if ($PSCmdlet.ShouldProcess('explorer', 'Restart Windows Explorer to apply personalization changes')) {
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
