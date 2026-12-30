@@ -17,31 +17,31 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $personalizePath -Name 'AppsUseLightTheme'    -Value 1 -Type DWord
     Set-RegistryValue -Path $personalizePath -Name 'EnableTransparency'   -Value 0 -Type DWord
 
-    # 2. Accent color: Navy blue (#000080), shown on Start/taskbar and title bars/window borders
-    Write-Host 'Setting Navy blue accent color for Start, taskbar, title bars, and window borders...'
+    # 2. Accent color: #0063B1, shown on Start/taskbar and title bars/window borders
+    Write-Host 'Setting accent color (#0063B1) for Start, taskbar, title bars, and window borders...'
     # Disable automatic accent color extraction from wallpaper
     Set-RegistryValue -Path $desktopPath -Name 'AutoColorization' -Value 0 -Type DWord
 
-    # Navy blue (#000080): ABGR = 0xFF800000, ARGB (with DWM alpha 0xC4) = 0xC4000080
-    $navyAbgr = [int]0xFF800000
-    $navyArgb = [int]0xC4000080
-    $navyPalette = [byte[]]@(
-        0x59, 0x59, 0xCC, 0x00, # Light3
-        0x33, 0x33, 0xB3, 0x00, # Light2
-        0x1A, 0x1A, 0x99, 0x00, # Light1
-        0x00, 0x00, 0x80, 0x00, # Base (Navy blue #000080)
-        0x00, 0x00, 0x66, 0x00, # Dark1
-        0x00, 0x00, 0x4D, 0x00, # Dark2
-        0x00, 0x00, 0x33, 0x00, # Dark3
-        0x00, 0x00, 0x80, 0x00  # Accent
+    # #0063B1 (RGB 0, 99, 177): ABGR = 0xFFB16300, ARGB (with DWM alpha 0xC4) = 0xC40063B1
+    $accentAbgr = [int]0xFFB16300
+    $accentArgb = [int]0xC40063B1
+    $accentPalette = [byte[]]@(
+        0x99, 0xD1, 0xFF, 0x00, # Light3
+        0x66, 0xB8, 0xFA, 0x00, # Light2
+        0x33, 0x99, 0xEB, 0x00, # Light1
+        0x00, 0x63, 0xB1, 0x00, # Base (#0063B1)
+        0x00, 0x4E, 0x8C, 0x00, # Dark1
+        0x00, 0x39, 0x66, 0x00, # Dark2
+        0x00, 0x24, 0x40, 0x00, # Dark3
+        0x00, 0x63, 0xB1, 0x00  # Accent
     )
 
-    Set-RegistryValue -Path $dwmPath    -Name 'AccentColor'           -Value $navyAbgr    -Type DWord
-    Set-RegistryValue -Path $dwmPath    -Name 'ColorizationColor'     -Value $navyArgb    -Type DWord
-    Set-RegistryValue -Path $dwmPath    -Name 'ColorizationAfterglow' -Value $navyArgb    -Type DWord
-    Set-RegistryValue -Path $accentPath -Name 'AccentColorMenu'       -Value $navyAbgr    -Type DWord
-    Set-RegistryValue -Path $accentPath -Name 'StartColorMenu'        -Value $navyAbgr    -Type DWord
-    Set-RegistryValue -Path $accentPath -Name 'AccentPalette'         -Value $navyPalette -Type Binary
+    Set-RegistryValue -Path $dwmPath    -Name 'AccentColor'           -Value $accentAbgr    -Type DWord
+    Set-RegistryValue -Path $dwmPath    -Name 'ColorizationColor'     -Value $accentArgb    -Type DWord
+    Set-RegistryValue -Path $dwmPath    -Name 'ColorizationAfterglow' -Value $accentArgb    -Type DWord
+    Set-RegistryValue -Path $accentPath -Name 'AccentColorMenu'       -Value $accentAbgr    -Type DWord
+    Set-RegistryValue -Path $accentPath -Name 'StartColorMenu'        -Value $accentAbgr    -Type DWord
+    Set-RegistryValue -Path $accentPath -Name 'AccentPalette'         -Value $accentPalette -Type Binary
 
     # Show accent color on Start & taskbar (Personalize) and title bars & window borders (DWM)
     Set-RegistryValue -Path $personalizePath -Name 'ColorPrevalence' -Value 1 -Type DWord
