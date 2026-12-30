@@ -4,7 +4,6 @@ function Install-WingetApps {
         # Replace or edit these IDs with your preferred apps (find IDs via: winget search "<name>")
         [string[]]$AppIds = @(
             "Open-Shell.Open-Shell-Menu --custom 'ADDLOCAL=StartMenu' "
-            "Microsoft.PowerShell"
             "Microsoft.WindowsTerminal"
             "JanDeDobbeleer.OhMyPosh"
             "Microsoft.PowerToys"

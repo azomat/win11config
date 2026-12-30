@@ -40,7 +40,6 @@ function Set-RegistryValue {
 
 #region Modules
 
-. .\Set-SystemSettings.ps1
 . .\Set-PowerSettings.ps1
 . .\Set-PrivacyDefaults.ps1
 . .\Set-PersonalizationSettings.ps1
@@ -53,7 +52,6 @@ function Set-RegistryValue {
 #region Execution Plan
 
 $modules = @(
-    @{ Name = 'System';          Action = { Set-SystemSettings } }
     @{ Name = 'Power';           Action = { Set-PowerSettings } }
     @{ Name = 'Privacy';         Action = { Set-PrivacyDefaults } }
     @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
