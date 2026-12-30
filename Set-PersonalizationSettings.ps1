@@ -47,13 +47,13 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $personalizePath -Name 'ColorPrevalence' -Value 1 -Type DWord
     Set-RegistryValue -Path $dwmPath         -Name 'ColorPrevalence' -Value 1 -Type DWord
 
-    # 3. Desktop background: Solid color, Navy blue (RGB 0 0 128)
-    Write-Host 'Setting desktop background to solid Navy blue...'
-    Set-RegistryValue -Path 'HKCU:\Control Panel\Colors'                                   -Name 'Background'     -Value '0 0 128' -Type String
-    Set-RegistryValue -Path $desktopPath                                                   -Name 'WallPaper'      -Value ''        -Type String
-    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -Name 'BackgroundType' -Value 1  -Type DWord
+    # 3. Desktop background: Solid color, Metal blue (#515C6B / RGB 81 92 107)
+    Write-Host 'Setting desktop background to solid Metal blue...'
+    Set-RegistryValue -Path 'HKCU:\Control Panel\Colors'                                   -Name 'Background'     -Value '81 92 107' -Type String
+    Set-RegistryValue -Path $desktopPath                                                   -Name 'WallPaper'      -Value ''          -Type String
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -Name 'BackgroundType' -Value 1    -Type DWord
 
-    if ($PSCmdlet.ShouldProcess('Desktop Background', 'Apply solid Navy blue desktop background via Win32 API')) {
+    if ($PSCmdlet.ShouldProcess('Desktop Background', 'Apply solid Metal blue desktop background via Win32 API')) {
         if (-not ('Win32.DesktopPersonalization' -as [type])) {
             Add-Type -Namespace 'Win32' -Name 'DesktopPersonalization' -MemberDefinition @'
                 [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -66,8 +66,8 @@ function Set-PersonalizationSettings {
 
         # SPI_SETDESKWALLPAPER (0x0014), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE (0x03)
         [Win32.DesktopPersonalization]::SystemParametersInfo(0x0014, 0, '', 0x03) | Out-Null
-        # COLOR_DESKTOP (1), COLORREF BGR for RGB(0, 0, 128) = 0x00800000
-        [Win32.DesktopPersonalization]::SetSysColors(1, [int[]]@(1), [int[]]@(0x00800000)) | Out-Null
+        # COLOR_DESKTOP (1), COLORREF BGR for RGB(81, 92, 107) = 0x006B5C51
+        [Win32.DesktopPersonalization]::SetSysColors(1, [int[]]@(1), [int[]]@(0x006B5C51)) | Out-Null
     }
 
     # 4. Taskbar: Align left, hide Search box, hide Task View, hide Widgets
@@ -89,18 +89,18 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaveTimeOut'   -Value '600'                              -Type String
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaverIsSecure' -Value '1'                                -Type String
 
-    # 6. Lock screen: Match desktop Navy blue background & remove all lock screen widgets
-    Write-Host 'Setting lock screen background to Navy blue and removing lock screen widgets...'
-    $lockScreenDir  = Join-Path $env:ProgramData 'Win11Config'
-    $lockScreenFile = Join-Path $lockScreenDir 'NavyBlue.png'
-    # 16x16 solid Navy blue (#000080) PNG
-    $navyPngBase64  = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAzSURBVDhPpcixEQAgAAOhjO7mOgDVnwUN2879Q1RERVRERVRERVRERVRERVRERVRERTQPawh/EKotkBwAAAAASUVORK5CYII='
+    # 6. Lock screen: Match desktop Metal blue background & remove all lock screen widgets
+    Write-Host 'Setting lock screen background to Metal blue and removing lock screen widgets...'
+    $lockScreenDir    = Join-Path $env:ProgramData 'Win11Config'
+    $lockScreenFile   = Join-Path $lockScreenDir 'MetalBlue.png'
+    # 16x16 solid Metal blue (#515C6B / RGB 81 92 107) PNG
+    $metalBlueBase64  = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAdSURBVDhPYwiMyf5PCWZAFyAVjxowasCoAYPFAADvIxcfgu+uDAAAAABJRU5ErkJggg=='
 
-    if ($PSCmdlet.ShouldProcess($lockScreenFile, 'Write solid Navy blue PNG for lock screen')) {
+    if ($PSCmdlet.ShouldProcess($lockScreenFile, 'Write solid Metal blue PNG for lock screen')) {
         if (-not (Test-Path -Path $lockScreenDir)) {
             New-Item -Path $lockScreenDir -ItemType Directory -Force | Out-Null
         }
-        [System.IO.File]::WriteAllBytes($lockScreenFile, [Convert]::FromBase64String($navyPngBase64))
+        [System.IO.File]::WriteAllBytes($lockScreenFile, [Convert]::FromBase64String($metalBlueBase64))
     }
 
     # Disable Windows Spotlight and lock screen tips/fun facts
@@ -109,7 +109,7 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $cdmPath -Name 'RotatingLockScreenOverlayEnabled' -Value 0 -Type DWord
     Set-RegistryValue -Path $cdmPath -Name 'SubscribedContent-338387Enabled'  -Value 0 -Type DWord
 
-    # Apply the Navy blue image to the lock screen via PersonalizationCSP
+    # Apply the Metal blue image to the lock screen via PersonalizationCSP
     $cspPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP'
     Set-RegistryValue -Path $cspPath -Name 'LockScreenImagePath'   -Value $lockScreenFile -Type String
     Set-RegistryValue -Path $cspPath -Name 'LockScreenImageUrl'    -Value $lockScreenFile -Type String

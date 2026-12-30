@@ -46,16 +46,24 @@ function Remove-WindowsBloatware {
         #'Microsoft.MicrosoftOfficeHub'           # Microsoft 365 Hub
         #'Microsoft.MicrosoftSolitaireCollection'
 
-    # 1. Remove installed packages for all existing users
+    # 1. Remove installed packages for all existing users (fall back to current user if -AllUsers is denied)
     Write-Host 'Scanning installed Appx packages...'
     $installedPackages = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
 
     foreach ($appName in $bloatwareApps) {
         $matches = @($installedPackages | Where-Object { $_.Name -like $appName })
         foreach ($pkg in $matches) {
-            if ($PSCmdlet.ShouldProcess($pkg.PackageFullName, 'Remove installed Appx package (AllUsers)')) {
+            if ($PSCmdlet.ShouldProcess($pkg.PackageFullName, 'Remove installed Appx package')) {
                 Write-Host "Removing installed app: $($pkg.Name)"
-                Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction SilentlyContinue
+                try {
+                    Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
+                } catch {
+                    try {
+                        Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop
+                    } catch {
+                        Write-Warning "Could not remove installed app '$($pkg.Name)': $($_.Exception.Message)"
+                    }
+                }
             }
         }
     }
@@ -69,7 +77,15 @@ function Remove-WindowsBloatware {
         foreach ($pkg in $matches) {
             if ($PSCmdlet.ShouldProcess($pkg.PackageName, 'Remove provisioned Appx package')) {
                 Write-Host "Deprovisioning app: $($pkg.DisplayName)"
-                Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -ErrorAction SilentlyContinue | Out-Null
+                try {
+                    Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -ErrorAction Stop | Out-Null
+                } catch {
+                    # Fall back to native dism.exe if the PowerShell 7 WinPSCompatSession proxy hits Access Denied
+                    & dism.exe /Online /Remove-ProvisionedAppxPackage "/PackageName:$($pkg.PackageName)" /NoRestart | Out-Null
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Warning "Could not deprovision app '$($pkg.DisplayName)' (DISM exit code: $LASTEXITCODE): $($_.Exception.Message)"
+                    }
+                }
             }
         }
     }
