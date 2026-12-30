@@ -50,5 +50,39 @@ function Set-SystemSettings {
         Write-Host "Pagefile set to fixed $PageFileSizeMB MB on $pageFilePath (reboot required to take effect)." -ForegroundColor Yellow
     }
 
+    # Local helper so Set-SystemSettings works cleanly from Invoke-Win11Bootstrap.ps1 without external helpers
+    $setRegDWord = {
+        param(
+            [Parameter(Mandatory)][string]$Path,
+            [Parameter(Mandatory)][string]$Name,
+            [Parameter(Mandatory)][int]$Value
+        )
+
+        if ($PSCmdlet.ShouldProcess("$Path\$Name", "Set DWord = '$Value'")) {
+            if (-not (Test-Path -Path $Path)) {
+                New-Item -Path $Path -Force | Out-Null
+            }
+            Set-ItemProperty -Path $Path -Name $Name -Value $Value -Type DWord
+        }
+    }
+
+    # 4. Disable "Allow Remote Assistance connections to this computer"
+    Write-Host 'Disabling Remote Assistance connections...'
+    & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' -Name 'fAllowToGetHelp' -Value 0
+
+    # 5. Enable Remote Desktop (without NLA) if the Windows 11 edition supports hosting RDP
+    $editionId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'EditionID' -ErrorAction SilentlyContinue).EditionID
+    if ($editionId -and ($editionId -notlike 'Core*')) {
+        Write-Host "Windows edition '$editionId' supports Remote Desktop. Enabling RDP (without NLA)..."
+        & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0
+        & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name 'UserAuthentication' -Value 0
+
+        if ($PSCmdlet.ShouldProcess('Remote Desktop', 'Enable Windows Firewall rule group')) {
+            Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
+        }
+    } else {
+        Write-Host "Windows edition '$editionId' does not support Remote Desktop host. Skipping Remote Desktop configuration." -ForegroundColor DarkGray
+    }
+
     Write-Host 'System settings module complete.' -ForegroundColor Green
 }
