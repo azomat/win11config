@@ -84,5 +84,22 @@ function Set-SystemSettings {
         Write-Host "Windows edition '$editionId' does not support Remote Desktop host. Skipping Remote Desktop configuration." -ForegroundColor DarkGray
     }
 
+    # 6. Windows Update -> Advanced options
+    Write-Host 'Configuring Windows Update advanced options...'
+    # Turn on "Receive updates for other Microsoft products" via Microsoft Update COM ServiceManager
+    $muServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
+    if ($PSCmdlet.ShouldProcess('Microsoft Update Service', 'Enable receiving updates for other Microsoft products')) {
+        $serviceManager = New-Object -ComObject 'Microsoft.Update.ServiceManager'
+        $isRegistered   = $serviceManager.Services | Where-Object { $_.ServiceID -eq $muServiceId }
+        if (-not $isRegistered) {
+            $serviceManager.AddService2($muServiceId, 7, '') | Out-Null
+        } else {
+            Write-Host 'Microsoft Update service is already registered.' -ForegroundColor DarkGray
+        }
+    }
+
+    # Turn on "Notify me when a restart is required to finish updating"
+    & $setRegDWord -Path 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name 'RestartNotificationsAllowed2' -Value 1
+
     Write-Host 'System settings module complete.' -ForegroundColor Green
 }
