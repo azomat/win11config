@@ -161,7 +161,115 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $intlPath -Name 'iTime'       -Value '1'        -Type String
     Set-RegistryValue -Path $intlPath -Name 'iTLZero'     -Value '1'        -Type String
 
-    # 11. Restart Windows Explorer so taskbar, colors, Folder Options, time format, and context menu changes take effect immediately
+    # 11. Taskbar pinned apps (exact left-to-right order; replaces/unpins everything else)
+    Write-Host 'Configuring taskbar pinned apps layout...'
+    $startMenuRoots = @(
+        (Join-Path $env:ALLUSERSPROFILE 'Microsoft\Windows\Start Menu\Programs')
+        (Join-Path $env:APPDATA         'Microsoft\Windows\Start Menu\Programs')
+    )
+
+    $resolveStartMenuLink = {
+        param(
+            [Parameter(Mandatory)][string[]]$Patterns,
+            [Parameter(Mandatory)][string]$Fallback
+        )
+
+        foreach ($root in $startMenuRoots) {
+            if (-not (Test-Path -Path $root -ErrorAction SilentlyContinue)) { continue }
+            foreach ($pattern in $Patterns) {
+                $found = Get-ChildItem -Path $root -Filter $pattern -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($found) {
+                    return $found.FullName
+                }
+            }
+        }
+        return $Fallback
+    }
+
+    $pinEntries = [System.Collections.Generic.List[string]]::new()
+    $addDesktopId = {
+        param([string]$Id)
+        $pinEntries.Add("        <taskbar:DesktopApp DesktopApplicationID=`"$([System.Security.SecurityElement]::Escape($Id))`" />")
+    }
+    $addUwa = {
+        param([string]$Aumid)
+        $pinEntries.Add("        <taskbar:UWA AppUserModelID=`"$([System.Security.SecurityElement]::Escape($Aumid))`" />")
+    }
+    $addDesktopLink = {
+        param([string[]]$Patterns, [string]$Fallback)
+        $linkPath = & $resolveStartMenuLink -Patterns $Patterns -Fallback $Fallback
+        $pinEntries.Add("        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$([System.Security.SecurityElement]::Escape($linkPath))`" />")
+    }
+
+    # Exact left-to-right order:
+    & $addDesktopId   'Microsoft.Windows.ControlPanel'                                                                        # 1. Control Panel
+    & $addDesktopId   'Microsoft.Windows.Explorer'                                                                            # 2. File Explorer
+    & $addUwa         'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App'                                                           # 3. Windows Terminal
+    & $addDesktopLink @('Signal.lnk')              '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Signal.lnk'               # 4. Signal
+    & $addDesktopLink @('Telegram.lnk')            '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Telegram Desktop\Telegram.lnk' # 5. Telegram
+    & $addDesktopLink @('Brave.lnk')               '%ALLUSERSPROFILE%\Microsoft\Windows\Start Menu\Programs\Brave.lnk'        # 6. Brave
+    & $addDesktopId   'MSEdge'                                                                                                # 7. Edge
+    & $addDesktopLink @('Notepad++.lnk')           '%ALLUSERSPROFILE%\Microsoft\Windows\Start Menu\Programs\Notepad++.lnk'    # 8. Notepad++
+    & $addDesktopLink @('Visual Studio Code.lnk')  '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk' # 9. Visual Studio Code
+    & $addUwa         'Microsoft.ScreenSketch_8wekyb3d8bbwe!App'                                                              # 10. Snipping Tool
+    & $addDesktopLink @('paint.net.lnk', 'Paint.NET.lnk') '%ALLUSERSPROFILE%\Microsoft\Windows\Start Menu\Programs\paint.net.lnk' # 11. Paint.NET
+    & $addDesktopLink @('Todoist.lnk')             '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Todoist.lnk'              # 12. Todoist
+
+    # Note: Do not include XML comments inside LayoutModification.xml (Windows 11 24H2 parser can reject them)
+    $layoutXml = @(
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<LayoutModificationTemplate'
+        '    xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification"'
+        '    xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"'
+        '    xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"'
+        '    xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout"'
+        '    Version="1">'
+        '  <CustomTaskbarLayoutCollection PinListPlacement="Replace">'
+        '    <defaultlayout:TaskbarLayout>'
+        '      <taskbar:TaskbarPinList>'
+        $pinEntries
+        '      </taskbar:TaskbarPinList>'
+        '    </defaultlayout:TaskbarLayout>'
+        '  </CustomTaskbarLayoutCollection>'
+        '</LayoutModificationTemplate>'
+    ) -join "`r`n"
+
+    $shellLayoutDir  = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Shell'
+    $shellLayoutFile = Join-Path $shellLayoutDir 'LayoutModification.xml'
+    $taskbandRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
+    $pinnedLinksDir  = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+
+    if ($PSCmdlet.ShouldProcess($shellLayoutFile, 'Write taskbar LayoutModification.xml and reset Taskband cache')) {
+        if (-not (Test-Path -Path $shellLayoutDir)) {
+            New-Item -Path $shellLayoutDir -ItemType Directory -Force | Out-Null
+        }
+        [System.IO.File]::WriteAllText($shellLayoutFile, $layoutXml, [System.Text.UTF8Encoding]::new($false))
+
+        if (Test-Path -Path $taskbandRegPath) {
+            Remove-Item -Path $taskbandRegPath -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -Path $pinnedLinksDir) {
+            Get-ChildItem -Path $pinnedLinksDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    # 12. Microsoft Edge: Skip first-run experience, disable import/personalization/data sharing, and restore previous session tabs
+    Write-Host 'Configuring Microsoft Edge policies (skip FRE, no import/personalization/telemetry, restore previous tabs)...'
+    $edgePolicyPath = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+    Set-RegistryValue -Path $edgePolicyPath -Name 'HideFirstRunExperience'                        -Value 1 -Type DWord  # Skip first-run setup wizard
+    Set-RegistryValue -Path $edgePolicyPath -Name 'AutoImportAtFirstRun'                          -Value 4 -Type DWord  # 4 = AutoImportDisabled (bring over no data)
+    Set-RegistryValue -Path $edgePolicyPath -Name 'ImportOnEachLaunch'                            -Value 0 -Type DWord  # Do not import browser data on launch
+    Set-RegistryValue -Path $edgePolicyPath -Name 'PersonalizationReportingEnabled'               -Value 0 -Type DWord  # Disable ad/search/news personalization
+    Set-RegistryValue -Path $edgePolicyPath -Name 'DiagnosticData'                                -Value 0 -Type DWord  # 0 = Off (no diagnostic data sharing)
+    Set-RegistryValue -Path $edgePolicyPath -Name 'MetricsReportingEnabled'                       -Value 0 -Type DWord  # Disable usage/crash metrics reporting
+    Set-RegistryValue -Path $edgePolicyPath -Name 'SendSiteInfoToImproveServices'                 -Value 0 -Type DWord  # Do not share visited URLs with Microsoft
+    Set-RegistryValue -Path $edgePolicyPath -Name 'SpotlightExperiencesAndRecommendationsEnabled' -Value 0 -Type DWord  # Disable Edge recommendations/personalization
+    Set-RegistryValue -Path $edgePolicyPath -Name 'PromotionalTabsEnabled'                        -Value 0 -Type DWord  # Disable welcome/promotional tabs
+    Set-RegistryValue -Path $edgePolicyPath -Name 'NewTabPageContentEnabled'                      -Value 0 -Type DWord  # Disable personalized MSN feed on New Tab Page
+    Set-RegistryValue -Path $edgePolicyPath -Name 'UserFeedbackAllowed'                           -Value 0 -Type DWord  # Disable feedback prompts
+    Set-RegistryValue -Path $edgePolicyPath -Name 'RestoreOnStartup'                              -Value 1 -Type DWord  # 1 = Restore tabs from previous session
+
+    # 13. Restart Windows Explorer so taskbar, pins, colors, Folder Options, time format, and context menu changes take effect immediately
     if ($PSCmdlet.ShouldProcess('explorer', 'Restart Windows Explorer to apply personalization changes')) {
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue

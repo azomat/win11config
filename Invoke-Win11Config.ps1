@@ -42,10 +42,10 @@ function Set-RegistryValue {
 
 . .\Set-PowerSettings.ps1
 . .\Set-PrivacyDefaults.ps1
-. .\Set-PersonalizationSettings.ps1
 . .\Remove-OneDrive.ps1
 . .\Remove-WindowsBloatware.ps1
 . .\Install-WingetApps.ps1
+. .\Set-PersonalizationSettings.ps1
 
 #endregion
 
@@ -54,10 +54,10 @@ function Set-RegistryValue {
 $modules = @(
     @{ Name = 'Power';           Action = { Set-PowerSettings } }
     @{ Name = 'Privacy';         Action = { Set-PrivacyDefaults } }
-    @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
     @{ Name = 'OneDrive';        Action = { Remove-OneDrive } }
     @{ Name = 'Bloatware';       Action = { Remove-WindowsBloatware } }
     @{ Name = 'WingetApps';      Action = { Install-WingetApps } }
+    @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
 )
 
 # Always create the log directory and transcript, even during a -WhatIf dry run
