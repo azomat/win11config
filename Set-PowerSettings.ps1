@@ -24,14 +24,24 @@ function Set-PowerSettings {
     & $invokePowerCfg -Target 'Power Plan' -Action 'Activate Balanced base power plan (SCHEME_BALANCED)' `
         -Arguments @('/setactive', 'SCHEME_BALANCED')
 
-    # 2. Set Power Mode: Best Performance (Plugged In / AC) and Balanced (On Battery / DC)
-    Write-Host 'Setting Power Mode (Plugged In: Best Performance, On Battery: Balanced)...'
-    $powerSchemesPath   = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
-    $bestPerfOverlay    = 'ded574b5-45a0-4f42-8737-46345c09c238'
-    $balancedOverlay    = '00000000-0000-0000-0000-000000000000'
+    # 2. Set Power Mode via native powrprof.dll API (avoids SYSTEM-only ACL on ActiveOverlayAcPowerScheme)
+    #    Best Performance = ded574b5-45a0-4f42-8737-46345c09c238; Balanced = 00000000-0000-0000-0000-000000000000 (Windows 11 default on battery)
+    Write-Host 'Setting active Power Mode to Best Performance (Balanced remains default on battery)...'
+    $bestPerfGuid = [Guid]'ded574b5-45a0-4f42-8737-46345c09c238'
 
-    Set-RegistryValue -Path $powerSchemesPath -Name 'ActiveOverlayAcPowerScheme' -Value $bestPerfOverlay -Type String
-    Set-RegistryValue -Path $powerSchemesPath -Name 'ActiveOverlayDcPowerScheme' -Value $balancedOverlay -Type String
+    if ($PSCmdlet.ShouldProcess('Power Mode Overlay', "Set active overlay scheme to Best Performance ($bestPerfGuid)")) {
+        if (-not ('Win32.PowerOverlay' -as [type])) {
+            Add-Type -Namespace 'Win32' -Name 'PowerOverlay' -MemberDefinition @'
+                [DllImport("powrprof.dll", EntryPoint = "PowerSetActiveOverlayScheme")]
+                public static extern uint PowerSetActiveOverlayScheme(Guid OverlaySchemeGuid);
+'@
+        }
+
+        $result = [Win32.PowerOverlay]::PowerSetActiveOverlayScheme($bestPerfGuid)
+        if ($result -ne 0) {
+            Write-Warning "PowerSetActiveOverlayScheme returned error code $result."
+        }
+    }
 
     # 3. Disable "Turn my screen off" on both Plugged In (AC) and Battery (DC)
     Write-Host 'Disabling screen turn-off timeout (AC and DC)...'
