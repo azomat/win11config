@@ -5,6 +5,7 @@
 param(
     [string[]]$Only,
     [string[]]$Skip,
+    [switch]$NoReboot,
     [string]$LogDirectory = (Join-Path ($PSScriptRoot ? $PSScriptRoot : $PWD.Path) 'Logs')
 )
 
@@ -68,6 +69,7 @@ if (-not (Test-Path $LogDirectory)) {
 $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $modeTag   = $WhatIfPreference ? 'DRYRUN' : 'RUN'
 $logFile   = Join-Path $LogDirectory "Win11Config_${modeTag}_${timestamp}.log"
+$completed = $false
 
 Start-Transcript -Path $logFile -WhatIf:$false | Out-Null
 
@@ -102,9 +104,19 @@ try {
         }
     }
 
+    $completed = $true
     Write-Host "`nAll selected modules finished." -ForegroundColor Green
 } finally {
     Stop-Transcript | Out-Null
+}
+
+if ($completed -and -not $NoReboot) {
+    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'Restart computer to complete Windows 11 configuration')) {
+        Write-Host 'Rebooting system now...' -ForegroundColor Yellow
+        Restart-Computer -Force
+    }
+} elseif ($completed -and $NoReboot) {
+    Write-Host 'Reboot skipped (-NoReboot specified). Please reboot to finish applying all settings.' -ForegroundColor Yellow
 }
 
 #endregion

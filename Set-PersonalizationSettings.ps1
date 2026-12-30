@@ -269,7 +269,25 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $edgePolicyPath -Name 'UserFeedbackAllowed'                           -Value 0 -Type DWord  # Disable feedback prompts
     Set-RegistryValue -Path $edgePolicyPath -Name 'RestoreOnStartup'                              -Value 1 -Type DWord  # 1 = Restore tabs from previous session
 
-    # 13. Restart Windows Explorer so taskbar, pins, colors, Folder Options, time format, and context menu changes take effect immediately
+    # 13. Delete all desktop shortcuts (.lnk and .url) from both User Desktop and Public Desktop
+    Write-Host 'Removing desktop shortcuts...'
+    $desktopDirs = @(
+        [Environment]::GetFolderPath('Desktop')
+        [Environment]::GetFolderPath('CommonDesktopDirectory')
+    ) | Where-Object { $_ -and (Test-Path -Path $_ -ErrorAction SilentlyContinue) } | Select-Object -Unique
+
+    foreach ($dir in $desktopDirs) {
+        $shortcuts = Get-ChildItem -Path $dir -File -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in @('.lnk', '.url') }
+
+        foreach ($shortcut in $shortcuts) {
+            if ($PSCmdlet.ShouldProcess($shortcut.FullName, 'Delete desktop shortcut')) {
+                Remove-Item -Path $shortcut.FullName -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    # 14. Restart Windows Explorer so taskbar, pins, colors, Folder Options, time format, and context menu changes take effect immediately
     if ($PSCmdlet.ShouldProcess('explorer', 'Restart Windows Explorer to apply personalization changes')) {
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue

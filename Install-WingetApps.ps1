@@ -223,65 +223,70 @@ function Install-WingetApps {
     # --- Default App Associations (Brave, Okular, 7-Zip) ---
     Write-Host 'Configuring default app associations (Brave, Okular, 7-Zip)...'
 
-    # Ensure 7-Zip ProgIDs exist for common archive formats if 7-Zip is installed
-    $sevenZipExe = Join-Path $env:ProgramFiles '7-Zip\7zFM.exe'
-    $archiveExts = @('zip', '7z', 'rar', 'tar', 'gz', 'bz2', 'xz')
-    if (Test-Path -Path $sevenZipExe) {
-        foreach ($ext in $archiveExts) {
-            $progIdPath = "HKLM:\SOFTWARE\Classes\7-Zip.$ext"
-            if (-not (Test-Path -Path "$progIdPath\shell\open\command")) {
-                Set-RegistryValue -Path $progIdPath                        -Name '(Default)' -Value "$($ext.ToUpper()) Archive" -Type String
-                Set-RegistryValue -Path "$progIdPath\DefaultIcon"          -Name '(Default)' -Value "`"$sevenZipExe`",0"          -Type String
-                Set-RegistryValue -Path "$progIdPath\shell\open\command"   -Name '(Default)' -Value "`"$sevenZipExe`" `"%1`""     -Type String
+    try {
+        # Ensure 7-Zip ProgIDs exist for common archive formats if 7-Zip is installed (write to HKCU:\Software\Classes to avoid HKLM ACL denials)
+        $sevenZipExe = Join-Path $env:ProgramFiles '7-Zip\7zFM.exe'
+        $archiveExts = @('zip', '7z', 'rar', 'tar', 'gz', 'bz2', 'xz')
+        if (Test-Path -Path $sevenZipExe) {
+            foreach ($ext in $archiveExts) {
+                $hklmProgId = "HKLM:\SOFTWARE\Classes\7-Zip.$ext\shell\open\command"
+                $hkcuProgId = "HKCU:\Software\Classes\7-Zip.$ext"
+                if (-not (Test-Path -Path $hklmProgId) -and -not (Test-Path -Path "$hkcuProgId\shell\open\command")) {
+                    Set-RegistryValue -Path $hkcuProgId                      -Name '(Default)' -Value "$($ext.ToUpper()) Archive" -Type String
+                    Set-RegistryValue -Path "$hkcuProgId\DefaultIcon"        -Name '(Default)' -Value "`"$sevenZipExe`",0"          -Type String
+                    Set-RegistryValue -Path "$hkcuProgId\shell\open\command" -Name '(Default)' -Value "`"$sevenZipExe`" `"%1`""     -Type String
+                }
             }
         }
-    }
 
-    # Detect installed ProgIDs dynamically (falling back to standard defaults)
-    $braveProgId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
-    if (-not $braveProgId) { $braveProgId = 'BraveHTML' }
+        # Detect installed ProgIDs dynamically (falling back to standard defaults)
+        $braveProgId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        if (-not $braveProgId) { $braveProgId = 'BraveHTML' }
 
-    $okularProgId = $null
-    $regApps = Get-ItemProperty -Path 'HKLM:\SOFTWARE\RegisteredApplications' -ErrorAction SilentlyContinue
-    if ($regApps) {
-        $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
-        if ($okularCapPath) {
-            $okularProgId = (Get-ItemProperty -Path "HKLM:\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+        $okularProgId = $null
+        $regApps = Get-ItemProperty -Path 'HKLM:\SOFTWARE\RegisteredApplications' -ErrorAction SilentlyContinue
+        if ($regApps) {
+            $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
+            if ($okularCapPath) {
+                $okularProgId = (Get-ItemProperty -Path "HKLM:\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+            }
         }
-    }
-    if (-not $okularProgId) { $okularProgId = 'okular_pdf' }
+        if (-not $okularProgId) { $okularProgId = 'okular_pdf' }
 
-    $assocDir  = Join-Path $env:ProgramData 'Win11Config'
-    $assocFile = Join-Path $assocDir 'DefaultAppAssociations.xml'
+        $assocDir  = Join-Path $env:ProgramData 'Win11Config'
+        $assocFile = Join-Path $assocDir 'DefaultAppAssociations.xml'
 
-    $assocLines = [System.Collections.Generic.List[string]]@(
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<DefaultAssociations>'
-        "  <Association Identifier=`"http`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
-        "  <Association Identifier=`"https`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
-        "  <Association Identifier=`".htm`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
-        "  <Association Identifier=`".html`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
-        "  <Association Identifier=`".pdf`" ProgId=`"$okularProgId`" ApplicationName=`"Okular`" />"
-    )
-    foreach ($ext in $archiveExts) {
-        $assocLines.Add("  <Association Identifier=`".$ext`" ProgId=`"7-Zip.$ext`" ApplicationName=`"7-Zip File Manager`" />")
-    }
-    $assocLines.Add('</DefaultAssociations>')
-
-    if ($PSCmdlet.ShouldProcess($assocFile, 'Write and import DefaultAppAssociations.xml via DISM')) {
-        if (-not (Test-Path -Path $assocDir)) {
-            New-Item -Path $assocDir -ItemType Directory -Force | Out-Null
+        $assocLines = [System.Collections.Generic.List[string]]@(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<DefaultAssociations>'
+            "  <Association Identifier=`"http`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`"https`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".htm`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".html`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".pdf`" ProgId=`"$okularProgId`" ApplicationName=`"Okular`" />"
+        )
+        foreach ($ext in $archiveExts) {
+            $assocLines.Add("  <Association Identifier=`".$ext`" ProgId=`"7-Zip.$ext`" ApplicationName=`"7-Zip File Manager`" />")
         }
-        Set-Content -Path $assocFile -Value ($assocLines -join "`r`n") -Encoding UTF8
+        $assocLines.Add('</DefaultAssociations>')
 
-        & dism.exe /Online /Import-DefaultAppAssociations:"$assocFile" | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "DISM failed to import DefaultAppAssociations.xml (exit code: $LASTEXITCODE)."
+        if ($PSCmdlet.ShouldProcess($assocFile, 'Write and import DefaultAppAssociations.xml via DISM')) {
+            if (-not (Test-Path -Path $assocDir)) {
+                New-Item -Path $assocDir -ItemType Directory -Force | Out-Null
+            }
+            Set-Content -Path $assocFile -Value ($assocLines -join "`r`n") -Encoding UTF8
+
+            & dism.exe /Online /Import-DefaultAppAssociations:"$assocFile" | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "DISM failed to import DefaultAppAssociations.xml (exit code: $LASTEXITCODE)."
+            }
         }
-    }
 
-    # Point Windows DefaultAssociationsConfiguration policy to the XML
-    Set-RegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name 'DefaultAssociationsConfiguration' -Value $assocFile -Type String
+        # Point Windows DefaultAssociationsConfiguration policy to the XML
+        Set-RegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name 'DefaultAssociationsConfiguration' -Value $assocFile -Type String
+    } catch {
+        Write-Warning "Failed to configure default app associations: $($_.Exception.Message)"
+    }
 
     # --- Microsoft.WindowsTerminal ---
     Write-Host 'Setting Windows Terminal default profile to PowerShell 7...'
