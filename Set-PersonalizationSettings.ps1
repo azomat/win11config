@@ -128,7 +128,19 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $lightingPath -Name 'AmbientLightingEnabled'    -Value 0 -Type DWord
     Set-RegistryValue -Path $lightingPath -Name 'ControlledByForegroundApp' -Value 0 -Type DWord
 
-    # 9. Restart Windows Explorer so taskbar, colors, and context menu changes take effect immediately
+    # 9. File Explorer Folder Options -> View -> Advanced Settings
+    Write-Host 'Configuring File Explorer View & Navigation Pane settings...'
+    Set-RegistryValue -Path $explorerAdvPath -Name 'Hidden'                       -Value 1 -Type DWord  # Show hidden files, folders, and drives
+    Set-RegistryValue -Path $explorerAdvPath -Name 'HideDrivesWithNoMedia'        -Value 0 -Type DWord  # Uncheck Hide empty drives
+    Set-RegistryValue -Path $explorerAdvPath -Name 'HideFileExt'                  -Value 0 -Type DWord  # Uncheck Hide extensions for known file types
+    Set-RegistryValue -Path $explorerAdvPath -Name 'ShowEncryptCompressedColor'   -Value 1 -Type DWord  # Show encrypted or compressed NTFS files in color
+    Set-RegistryValue -Path $explorerAdvPath -Name 'AutoCheckSelect'              -Value 0 -Type DWord  # Uncheck Use check boxes to select items
+    Set-RegistryValue -Path $explorerAdvPath -Name 'SharingWizardOn'              -Value 0 -Type DWord  # Uncheck Use Sharing Wizard (Recommended)
+    Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneShowAllCloudStates'    -Value 1 -Type DWord  # Navigation pane: Always show availability status
+    Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneExpandToCurrentFolder' -Value 1 -Type DWord  # Navigation pane: Expand to open folder
+    Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneShowAllFolders'        -Value 1 -Type DWord  # Navigation pane: Show all folders
+
+    # 10. Restart Windows Explorer so taskbar, colors, Folder Options, and context menu changes take effect immediately
     if ($PSCmdlet.ShouldProcess('explorer', 'Restart Windows Explorer to apply personalization changes')) {
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
