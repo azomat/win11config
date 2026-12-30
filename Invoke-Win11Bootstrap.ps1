@@ -106,7 +106,7 @@ try {
     $completed = $true
     Write-Host "`nBootstrap steps finished." -ForegroundColor Green
 } finally {
-    Stop-Transcript -WhatIf:$false | Out-Null
+    Stop-Transcript | Out-Null
 }
 
 if ($completed -and -not $NoReboot) {

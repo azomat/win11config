@@ -94,7 +94,7 @@ try {
 
     Write-Host "`nAll selected modules finished." -ForegroundColor Green
 } finally {
-    Stop-Transcript -WhatIf:$false | Out-Null
+    Stop-Transcript | Out-Null
 }
 
 #endregion
