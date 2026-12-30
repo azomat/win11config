@@ -149,6 +149,11 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneShowAllFolders'        -Value 1 -Type DWord  # Navigation pane: Show all folders
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\OperationStatusManager' -Name 'EnthusiastMode' -Value 1 -Type DWord  # Always show full details in File Explorer copy/move dialog
 
+    # Control Panel: View by Large icons (StartupPage = 1 for Icons view; AllItemsIconView = 0 for Large icons)
+    $controlPanelPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel'
+    Set-RegistryValue -Path $controlPanelPath -Name 'StartupPage'      -Value 1 -Type DWord
+    Set-RegistryValue -Path $controlPanelPath -Name 'AllItemsIconView' -Value 0 -Type DWord
+
     # 10. Time zone (US Eastern - New York) and 24-hour time format
     Write-Host 'Setting time zone to US Eastern (New York) and configuring 24-hour time format...'
     if ($PSCmdlet.ShouldProcess('Time Zone', "Set time zone to 'Eastern Standard Time'")) {
@@ -503,6 +508,25 @@ function Set-PersonalizationSettings {
 
         $wtSettings['defaultProfile'] = $pwshProfileGuid
         $wtSettings | ConvertTo-Json -Depth 10 | Set-Content -Path $wtSettingsFile -Encoding UTF8
+    }
+
+    # --- Open-Shell ---
+    $openShellExe = Join-Path $env:ProgramFiles 'Open-Shell\StartMenu.exe'
+    $settingsDir  = Join-Path $PWD.Path 'settings'
+    $openShellXml = Join-Path $settingsDir 'Open-Shell.xml'
+
+    if ((Test-Path -Path $settingsDir -PathType Container) -and (Test-Path -Path $openShellXml -PathType Leaf)) {
+        if (Test-Path -Path $openShellExe -PathType Leaf) {
+            Write-Host "Importing Open-Shell settings from $openShellXml..."
+            if ($PSCmdlet.ShouldProcess($openShellXml, 'Import Open-Shell settings XML and reload')) {
+                Start-Process -FilePath $openShellExe -ArgumentList @('-xml', "`"$openShellXml`"") -Wait
+                Start-Process -FilePath $openShellExe -ArgumentList '-reloadsettings' -Wait
+            }
+        } else {
+            Write-Warning "Open-Shell StartMenu.exe not found at '$openShellExe'. Skipping Open-Shell settings import."
+        }
+    } else {
+        Write-Host "Open-Shell settings file not found at '$openShellXml'. Skipping." -ForegroundColor DarkGray
     }
 
     # 13. Delete all desktop shortcuts (.lnk and .url) from both User Desktop and Public Desktop
