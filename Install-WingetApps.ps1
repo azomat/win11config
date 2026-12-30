@@ -88,5 +88,113 @@ function Install-WingetApps {
         Write-Warning ("The following apps failed to install: $($failedApps -join ', ')")
     }
 
+    # 4. Per-App Customizations
+    Write-Host "`nApplying per-app customizations..." -ForegroundColor Cyan
+
+    # --- Microsoft.PowerToys ---
+    $powerToysExe = @(
+        (Join-Path $env:LOCALAPPDATA 'PowerToys\PowerToys.exe')
+        (Join-Path $env:ProgramFiles 'PowerToys\PowerToys.exe')
+    ) | Where-Object { Test-Path -Path $_ } | Select-Object -First 1
+
+    if ($powerToysExe -or ($AppIds -contains 'Microsoft.PowerToys')) {
+        Write-Host 'Customizing Microsoft.PowerToys...'
+
+        # 4a. Silently accept EULA / terms for ZoomIt (Sysinternals) and Sysinternals utilities
+        Set-RegistryValue -Path 'HKCU:\Software\Sysinternals'        -Name 'EulaAccepted' -Value 1 -Type DWord
+        Set-RegistryValue -Path 'HKCU:\Software\Sysinternals\ZoomIt' -Name 'EulaAccepted' -Value 1 -Type DWord
+
+        # 4b. Disable all PowerToys utilities except Color Picker, Find My Mouse, Image Resizer, PowerRename, and ZoomIt
+        $ptSettingsDir  = Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys'
+        $ptSettingsFile = Join-Path $ptSettingsDir 'settings.json'
+
+        $enabledModules = @(
+            'ColorPicker'
+            'FindMyMouse'
+            'Image Resizer'
+            'PowerRename'
+            'ZoomIt'
+        )
+
+        $knownModules = @(
+            'AdvancedPaste', 'AlwaysOnTop', 'Awake', 'CmdNotFound', 'CmdPal',
+            'ColorPicker', 'CropAndLock', 'CursorWrap', 'EnvironmentVariables',
+            'FancyZones', 'File Explorer Preview', 'FileLocksmith', 'FindMyMouse',
+            'Hosts', 'Image Resizer', 'Keyboard Manager', 'LightSwitch',
+            'Measure Tool', 'MouseHighlighter', 'MouseJump', 'MousePointerCrosshairs',
+            'MouseWithoutBorders', 'NewPlus', 'Peek', 'PowerAccent', 'PowerDisplay',
+            'PowerLauncher', 'PowerOcr', 'PowerRename', 'QuickAccent',
+            'RegistryPreview', 'Shortcut Guide', 'Video Conference', 'Workspaces',
+            'ZoomIt'
+        )
+
+        if ($PSCmdlet.ShouldProcess($ptSettingsFile, 'Configure PowerToys enabled utilities (enable only ColorPicker, FindMyMouse, Image Resizer, PowerRename, ZoomIt)')) {
+            # Stop PowerToys if running so it does not overwrite settings.json on exit
+            Get-Process -Name 'PowerToys*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+            if (-not (Test-Path -Path $ptSettingsDir)) {
+                New-Item -Path $ptSettingsDir -ItemType Directory -Force | Out-Null
+            }
+
+            if (Test-Path -Path $ptSettingsFile) {
+                $settings = Get-Content -Path $ptSettingsFile -Raw | ConvertFrom-Json -AsHashtable
+            } else {
+                $settings = @{}
+            }
+
+            if (-not $settings.ContainsKey('enabled') -or $null -eq $settings['enabled']) {
+                $settings['enabled'] = @{}
+            }
+
+            # Disable all existing keys and all known PowerToys modules first
+            foreach ($key in @($settings['enabled'].Keys)) {
+                $settings['enabled'][$key] = $false
+            }
+            foreach ($mod in $knownModules) {
+                $settings['enabled'][$mod] = $false
+            }
+
+            # Enable only the requested utilities
+            foreach ($mod in $enabledModules) {
+                $settings['enabled'][$mod] = $true
+            }
+
+            $settings | ConvertTo-Json -Depth 10 | Set-Content -Path $ptSettingsFile -Encoding UTF8
+        }
+
+        # 4c. Set PowerToys taskbar tray icon to always show (IsPromoted = 1)
+        if ($PSCmdlet.ShouldProcess('PowerToys Taskbar Icon', 'Always show PowerToys icon in system tray (IsPromoted = 1)')) {
+            if ($powerToysExe) {
+                # Start PowerToys so it applies settings.json and registers its NotifyIconSettings entry
+                Start-Process -FilePath $powerToysExe
+            }
+
+            $notifyRoot = 'HKCU:\Control Panel\NotifyIconSettings'
+            $promoted   = $false
+
+            # Poll briefly for Explorer to create PowerToys' NotifyIconSettings subkey
+            for ($attempt = 0; $attempt -lt 10; $attempt++) {
+                if (Test-Path -Path $notifyRoot) {
+                    $trayKeys = Get-ChildItem -Path $notifyRoot -ErrorAction SilentlyContinue | Where-Object {
+                        $exePath = (Get-ItemProperty -Path $_.PSPath -Name 'ExecutablePath' -ErrorAction SilentlyContinue).ExecutablePath
+                        $exePath -like '*PowerToys.exe'
+                    }
+                    if ($trayKeys) {
+                        foreach ($key in $trayKeys) {
+                            Set-ItemProperty -Path $key.PSPath -Name 'IsPromoted' -Value 1 -Type DWord
+                        }
+                        $promoted = $true
+                        break
+                    }
+                }
+                Start-Sleep -Seconds 1
+            }
+
+            if (-not $promoted) {
+                Write-Warning 'PowerToys tray icon entry was not found in NotifyIconSettings yet. Re-run after PowerToys finishes starting to pin its tray icon.'
+            }
+        }
+    }
+
     Write-Host 'Winget app installation module complete.' -ForegroundColor Green
 }
