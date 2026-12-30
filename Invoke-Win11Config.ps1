@@ -92,6 +92,16 @@ try {
         }
     }
 
+    # Re-enable UCPD (UserChoice Protection Driver) if it was disabled during bootstrap
+    $ucpdRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\UCPD'
+    if (Test-Path -Path $ucpdRegPath) {
+        Write-Section 'Re-enabling UCPD Driver'
+        Set-RegistryValue -Path $ucpdRegPath -Name 'Start' -Value 3 -Type DWord
+        if ($PSCmdlet.ShouldProcess('\Microsoft\Windows\AppxDeploymentClient\UCPD velocity', 'Enable scheduled task')) {
+            Enable-ScheduledTask -TaskPath '\Microsoft\Windows\AppxDeploymentClient\' -TaskName 'UCPD velocity' -ErrorAction SilentlyContinue | Out-Null
+        }
+    }
+
     Write-Host "`nAll selected modules finished." -ForegroundColor Green
 } finally {
     Stop-Transcript | Out-Null

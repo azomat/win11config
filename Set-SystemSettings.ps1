@@ -101,5 +101,17 @@ function Set-SystemSettings {
     # Turn on "Notify me when a restart is required to finish updating"
     & $setRegDWord -Path 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name 'RestartNotificationsAllowed2' -Value 1
 
+    # 7. Temporarily disable UCPD (UserChoice Protection Driver) so post-reboot config can modify taskbar/lock screen Widgets settings
+    #    (Invoke-Win11Config.ps1 re-enables UCPD once all configuration modules complete)
+    $ucpdRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\UCPD'
+    if (Test-Path -Path $ucpdRegPath) {
+        Write-Host 'Temporarily disabling UCPD driver for post-reboot configuration...'
+        & $setRegDWord -Path $ucpdRegPath -Name 'Start' -Value 4
+
+        if ($PSCmdlet.ShouldProcess('\Microsoft\Windows\AppxDeploymentClient\UCPD velocity', 'Disable scheduled task')) {
+            Disable-ScheduledTask -TaskPath '\Microsoft\Windows\AppxDeploymentClient\' -TaskName 'UCPD velocity' -ErrorAction SilentlyContinue | Out-Null
+        }
+    }
+
     Write-Host 'System settings module complete.' -ForegroundColor Green
 }

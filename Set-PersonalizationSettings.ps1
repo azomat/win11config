@@ -71,12 +71,16 @@ function Set-PersonalizationSettings {
     }
 
     # 4. Taskbar: Align left, hide Search box, hide Task View, hide Widgets
-    #    Note: Windows 11's UCPD driver blocks direct writes to TaskbarDa; AllowNewsAndInterests = 0 disables/hides Widgets via policy
     Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, and Widgets)...'
     Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarAl'          -Value 0 -Type DWord
     Set-RegistryValue -Path $explorerAdvPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'SearchboxTaskbarMode' -Value 0 -Type DWord
-    Set-RegistryValue -Path $dshPolicyPath   -Name 'AllowNewsAndInterests' -Value 0 -Type DWord
+    try {
+        Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarDa'             -Value 0 -Type DWord
+        Set-RegistryValue -Path $dshPolicyPath   -Name 'AllowNewsAndInterests' -Value 0 -Type DWord
+    } catch [System.UnauthorizedAccessException] {
+        Write-Warning 'Blocked by UCPD while hiding taskbar Widgets. Run Invoke-Win11Bootstrap.ps1 and reboot first, then re-run.'
+    }
 
     # 5. Screensaver: Blank after 10 minutes (600s), require logon on resume
     Write-Host 'Configuring Blank screensaver (10 minutes, logon screen on resume)...'
@@ -113,9 +117,13 @@ function Set-PersonalizationSettings {
 
     # Remove all lock screen widgets (user setting + 24H2 machine policy)
     $lockScreenPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lock Screen'
-    Set-RegistryValue -Path $lockScreenPath -Name 'LockScreenWidgetsEnabled'   -Value 0  -Type DWord
-    Set-RegistryValue -Path $lockScreenPath -Name 'DetailedStatusApp'          -Value '' -Type String
-    Set-RegistryValue -Path $dshPolicyPath  -Name 'DisableWidgetsOnLockScreen' -Value 1  -Type DWord
+    Set-RegistryValue -Path $lockScreenPath -Name 'LockScreenWidgetsEnabled' -Value 0  -Type DWord
+    Set-RegistryValue -Path $lockScreenPath -Name 'DetailedStatusApp'        -Value '' -Type String
+    try {
+        Set-RegistryValue -Path $dshPolicyPath -Name 'DisableWidgetsOnLockScreen' -Value 1 -Type DWord
+    } catch [System.UnauthorizedAccessException] {
+        Write-Warning 'Blocked by UCPD while setting DisableWidgetsOnLockScreen. Run Invoke-Win11Bootstrap.ps1 and reboot first, then re-run.'
+    }
 
     # 7. Show the full (classic) context menu by default on right-click
     Write-Host 'Enabling classic full right-click context menu...'
