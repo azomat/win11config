@@ -71,10 +71,10 @@ function Set-PersonalizationSettings {
     }
 
     # 4. Taskbar: Align left, hide Search box, hide Task View, hide Widgets
+    #    Note: Windows 11's UCPD driver blocks direct writes to TaskbarDa; AllowNewsAndInterests = 0 disables/hides Widgets via policy
     Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, and Widgets)...'
     Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarAl'          -Value 0 -Type DWord
     Set-RegistryValue -Path $explorerAdvPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
-    Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarDa'          -Value 0 -Type DWord
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'SearchboxTaskbarMode' -Value 0 -Type DWord
     Set-RegistryValue -Path $dshPolicyPath   -Name 'AllowNewsAndInterests' -Value 0 -Type DWord
 
