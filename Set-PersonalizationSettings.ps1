@@ -267,7 +267,243 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $edgePolicyPath -Name 'PromotionalTabsEnabled'                        -Value 0 -Type DWord  # Disable welcome/promotional tabs
     Set-RegistryValue -Path $edgePolicyPath -Name 'NewTabPageContentEnabled'                      -Value 0 -Type DWord  # Disable personalized MSN feed on New Tab Page
     Set-RegistryValue -Path $edgePolicyPath -Name 'UserFeedbackAllowed'                           -Value 0 -Type DWord  # Disable feedback prompts
+    Set-RegistryValue -Path $edgePolicyPath -Name 'SyncDisabled'                                  -Value 1 -Type DWord  # Disable all Edge profile sync options (Favorites, Settings, etc.)
     Set-RegistryValue -Path $edgePolicyPath -Name 'RestoreOnStartup'                              -Value 1 -Type DWord  # 1 = Restore tabs from previous session
+    Set-RegistryValue -Path $edgePolicyPath -Name 'VerticalTabsAllowed'                           -Value 1 -Type DWord  # Ensure Vertical Tabs are allowed
+
+    # Enable Vertical Tabs in the default Edge profile Preferences JSON
+    $edgeProfileDir  = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default'
+    $edgePrefsFile   = Join-Path $edgeProfileDir 'Preferences'
+    if ($PSCmdlet.ShouldProcess($edgePrefsFile, 'Enable Vertical Tabs in Microsoft Edge Preferences')) {
+        Get-Process -Name 'msedge' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+        if (-not (Test-Path -Path $edgeProfileDir)) {
+            New-Item -Path $edgeProfileDir -ItemType Directory -Force | Out-Null
+        }
+
+        if (Test-Path -Path $edgePrefsFile) {
+            $edgePrefs = Get-Content -Path $edgePrefsFile -Raw | ConvertFrom-Json -AsHashtable
+        } else {
+            $edgePrefs = @{}
+        }
+
+        if (-not $edgePrefs.ContainsKey('edge') -or $edgePrefs['edge'] -isnot [hashtable]) {
+            $edgePrefs['edge'] = @{}
+        }
+        if (-not $edgePrefs['edge'].ContainsKey('vertical_tabs') -or $edgePrefs['edge']['vertical_tabs'] -isnot [hashtable]) {
+            $edgePrefs['edge']['vertical_tabs'] = @{}
+        }
+
+        $edgePrefs['edge']['vertical_tabs']['opened']               = $true
+        $edgePrefs['edge']['vertical_tabs']['collapsed']            = $false
+        $edgePrefs['edge']['vertical_tabs']['first_opened2']        = $true
+        $edgePrefs['edge']['vertical_tabs']['feedback_do_not_show'] = $true
+
+        $edgePrefs | ConvertTo-Json -Depth 20 -Compress | Set-Content -Path $edgePrefsFile -Encoding UTF8
+    }
+
+    # --- Microsoft.PowerToys ---
+    $powerToysExe = @(
+        (Join-Path $env:LOCALAPPDATA 'PowerToys\PowerToys.exe')
+        (Join-Path $env:ProgramFiles 'PowerToys\PowerToys.exe')
+    ) | Where-Object { Test-Path -Path $_ } | Select-Object -First 1
+
+    if ($powerToysExe -or (Test-Path -Path (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys'))) {
+        Write-Host 'Customizing Microsoft.PowerToys...'
+
+        # Silently accept EULA / terms for ZoomIt (Sysinternals) and Sysinternals utilities
+        Set-RegistryValue -Path 'HKCU:\Software\Sysinternals'        -Name 'EulaAccepted' -Value 1 -Type DWord
+        Set-RegistryValue -Path 'HKCU:\Software\Sysinternals\ZoomIt' -Name 'EulaAccepted' -Value 1 -Type DWord
+
+        # Disable all PowerToys utilities except Color Picker, Find My Mouse, Image Resizer, PowerRename, and ZoomIt
+        $ptSettingsDir  = Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys'
+        $ptSettingsFile = Join-Path $ptSettingsDir 'settings.json'
+
+        $enabledModules = @(
+            'ColorPicker'
+            'FindMyMouse'
+            'Image Resizer'
+            'PowerRename'
+            'ZoomIt'
+        )
+
+        $knownModules = @(
+            'AdvancedPaste', 'AlwaysOnTop', 'Awake', 'CmdNotFound', 'CmdPal',
+            'ColorPicker', 'CropAndLock', 'CursorWrap', 'EnvironmentVariables',
+            'FancyZones', 'File Explorer Preview', 'FileLocksmith', 'FindMyMouse',
+            'Hosts', 'Image Resizer', 'Keyboard Manager', 'LightSwitch',
+            'Measure Tool', 'MouseHighlighter', 'MouseJump', 'MousePointerCrosshairs',
+            'MouseWithoutBorders', 'NewPlus', 'Peek', 'PowerAccent', 'PowerDisplay',
+            'PowerLauncher', 'PowerOcr', 'PowerRename', 'QuickAccent',
+            'RegistryPreview', 'Shortcut Guide', 'Video Conference', 'Workspaces',
+            'ZoomIt'
+        )
+
+        if ($PSCmdlet.ShouldProcess($ptSettingsFile, 'Configure PowerToys enabled utilities (enable only ColorPicker, FindMyMouse, Image Resizer, PowerRename, ZoomIt)')) {
+            # Stop PowerToys if running so it does not overwrite settings.json on exit
+            Get-Process -Name 'PowerToys*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+            if (-not (Test-Path -Path $ptSettingsDir)) {
+                New-Item -Path $ptSettingsDir -ItemType Directory -Force | Out-Null
+            }
+
+            if (Test-Path -Path $ptSettingsFile) {
+                $settings = Get-Content -Path $ptSettingsFile -Raw | ConvertFrom-Json -AsHashtable
+            } else {
+                $settings = @{}
+            }
+
+            if (-not $settings.ContainsKey('enabled') -or $null -eq $settings['enabled']) {
+                $settings['enabled'] = @{}
+            }
+
+            # Disable all existing keys and all known PowerToys modules first
+            foreach ($key in @($settings['enabled'].Keys)) {
+                $settings['enabled'][$key] = $false
+            }
+            foreach ($mod in $knownModules) {
+                $settings['enabled'][$mod] = $false
+            }
+
+            # Enable only the requested utilities
+            foreach ($mod in $enabledModules) {
+                $settings['enabled'][$mod] = $true
+            }
+
+            $settings | ConvertTo-Json -Depth 10 | Set-Content -Path $ptSettingsFile -Encoding UTF8
+        }
+
+        # Set PowerToys taskbar tray icon to always show (IsPromoted = 1)
+        if ($PSCmdlet.ShouldProcess('PowerToys Taskbar Icon', 'Always show PowerToys icon in system tray (IsPromoted = 1)')) {
+            if ($powerToysExe) {
+                # Start PowerToys so it applies settings.json and registers its NotifyIconSettings entry
+                Start-Process -FilePath $powerToysExe
+            }
+
+            $notifyRoot = 'HKCU:\Control Panel\NotifyIconSettings'
+            $promoted   = $false
+
+            # Poll briefly for Explorer to create PowerToys' NotifyIconSettings subkey
+            for ($attempt = 0; $attempt -lt 10; $attempt++) {
+                if (Test-Path -Path $notifyRoot) {
+                    $trayKeys = Get-ChildItem -Path $notifyRoot -ErrorAction SilentlyContinue | Where-Object {
+                        $exePath = (Get-ItemProperty -Path $_.PSPath -Name 'ExecutablePath' -ErrorAction SilentlyContinue).ExecutablePath
+                        $exePath -like '*PowerToys.exe'
+                    }
+                    if ($trayKeys) {
+                        foreach ($key in $trayKeys) {
+                            Set-ItemProperty -Path $key.PSPath -Name 'IsPromoted' -Value 1 -Type DWord
+                        }
+                        $promoted = $true
+                        break
+                    }
+                }
+                Start-Sleep -Seconds 1
+            }
+
+            if (-not $promoted) {
+                Write-Warning 'PowerToys tray icon entry was not found in NotifyIconSettings yet. Re-run after PowerToys finishes starting to pin its tray icon.'
+            }
+        }
+    }
+
+    # --- Default App Associations (Brave, Okular, 7-Zip) ---
+    Write-Host 'Configuring default app associations (Brave, Okular, 7-Zip)...'
+
+    try {
+        # Ensure 7-Zip ProgIDs exist for common archive formats if 7-Zip is installed (write to HKCU:\Software\Classes to avoid HKLM ACL denials)
+        $sevenZipExe = Join-Path $env:ProgramFiles '7-Zip\7zFM.exe'
+        $archiveExts = @('zip', '7z', 'rar', 'tar', 'gz', 'bz2', 'xz')
+        if (Test-Path -Path $sevenZipExe) {
+            foreach ($ext in $archiveExts) {
+                $hklmProgId = "HKLM:\SOFTWARE\Classes\7-Zip.$ext\shell\open\command"
+                $hkcuProgId = "HKCU:\Software\Classes\7-Zip.$ext"
+                if (-not (Test-Path -Path $hklmProgId) -and -not (Test-Path -Path "$hkcuProgId\shell\open\command")) {
+                    Set-RegistryValue -Path $hkcuProgId                      -Name '(Default)' -Value "$($ext.ToUpper()) Archive" -Type String
+                    Set-RegistryValue -Path "$hkcuProgId\DefaultIcon"        -Name '(Default)' -Value "`"$sevenZipExe`",0"          -Type String
+                    Set-RegistryValue -Path "$hkcuProgId\shell\open\command" -Name '(Default)' -Value "`"$sevenZipExe`" `"%1`""     -Type String
+                }
+            }
+        }
+
+        # Detect installed ProgIDs dynamically (falling back to standard defaults)
+        $braveProgId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        if (-not $braveProgId) { $braveProgId = 'BraveHTML' }
+
+        $okularProgId = $null
+        $regApps = Get-ItemProperty -Path 'HKLM:\SOFTWARE\RegisteredApplications' -ErrorAction SilentlyContinue
+        if ($regApps) {
+            $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
+            if ($okularCapPath) {
+                $okularProgId = (Get-ItemProperty -Path "HKLM:\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+            }
+        }
+        if (-not $okularProgId) { $okularProgId = 'okular_pdf' }
+
+        $assocDir  = Join-Path $env:ProgramData 'Win11Config'
+        $assocFile = Join-Path $assocDir 'DefaultAppAssociations.xml'
+
+        $assocLines = [System.Collections.Generic.List[string]]@(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<DefaultAssociations>'
+            "  <Association Identifier=`"http`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`"https`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".htm`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".html`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".pdf`" ProgId=`"$okularProgId`" ApplicationName=`"Okular`" />"
+        )
+        foreach ($ext in $archiveExts) {
+            $assocLines.Add("  <Association Identifier=`".$ext`" ProgId=`"7-Zip.$ext`" ApplicationName=`"7-Zip File Manager`" />")
+        }
+        $assocLines.Add('</DefaultAssociations>')
+
+        if ($PSCmdlet.ShouldProcess($assocFile, 'Write and import DefaultAppAssociations.xml via DISM')) {
+            if (-not (Test-Path -Path $assocDir)) {
+                New-Item -Path $assocDir -ItemType Directory -Force | Out-Null
+            }
+            Set-Content -Path $assocFile -Value ($assocLines -join "`r`n") -Encoding UTF8
+
+            & dism.exe /Online /Import-DefaultAppAssociations:"$assocFile" | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "DISM failed to import DefaultAppAssociations.xml (exit code: $LASTEXITCODE)."
+            }
+        }
+
+        # Point Windows DefaultAssociationsConfiguration policy to the XML
+        Set-RegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name 'DefaultAssociationsConfiguration' -Value $assocFile -Type String
+    } catch {
+        Write-Warning "Failed to configure default app associations: $($_.Exception.Message)"
+    }
+
+    # --- Microsoft.WindowsTerminal ---
+    Write-Host 'Setting Windows Terminal default profile to PowerShell 7...'
+    $wtSettingsDir   = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
+    $wtSettingsFile  = Join-Path $wtSettingsDir 'settings.json'
+    # Deterministic GUID generated by Windows Terminal for PowerShell 7 (Windows.Terminal.PowershellCore)
+    $pwshProfileGuid = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
+
+    if ($PSCmdlet.ShouldProcess($wtSettingsFile, "Set defaultProfile to PowerShell 7 ($pwshProfileGuid)")) {
+        if (-not (Test-Path -Path $wtSettingsDir)) {
+            New-Item -Path $wtSettingsDir -ItemType Directory -Force | Out-Null
+        }
+
+        if (Test-Path -Path $wtSettingsFile) {
+            $wtSettings = Get-Content -Path $wtSettingsFile -Raw | ConvertFrom-Json -AsHashtable
+            if ($wtSettings.ContainsKey('profiles') -and $wtSettings['profiles'] -is [hashtable] -and $wtSettings['profiles'].ContainsKey('list')) {
+                $pwshProfile = $wtSettings['profiles']['list'] | Where-Object {
+                    $_['source'] -eq 'Windows.Terminal.PowershellCore' -or $_['name'] -eq 'PowerShell'
+                } | Select-Object -First 1
+                if ($pwshProfile -and $pwshProfile['guid']) {
+                    $pwshProfileGuid = $pwshProfile['guid']
+                }
+            }
+        } else {
+            $wtSettings = @{}
+        }
+
+        $wtSettings['defaultProfile'] = $pwshProfileGuid
+        $wtSettings | ConvertTo-Json -Depth 10 | Set-Content -Path $wtSettingsFile -Encoding UTF8
+    }
 
     # 13. Delete all desktop shortcuts (.lnk and .url) from both User Desktop and Public Desktop
     Write-Host 'Removing desktop shortcuts...'
