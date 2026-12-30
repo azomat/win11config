@@ -11,7 +11,6 @@ function Install-WingetApps {
             "7zip.7zip"
             "Notepad++.Notepad++"
             "Brave.Brave"
-            "SiberSystems.RoboForm"
             "KDE.Okular"
             "Adobe.Acrobat.Reader.32-bit"
             "dotPDN.PaintDotNet"
