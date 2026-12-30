@@ -12,7 +12,6 @@ function Install-WingetApps {
             "Notepad++.Notepad++"
             "Brave.Brave"
             "KDE.Okular"
-            "Adobe.Acrobat.Reader.32-bit"
             "dotPDN.PaintDotNet"
             "JGraph.Draw"
             "Inkscape.Inkscape"

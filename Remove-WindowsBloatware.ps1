@@ -38,7 +38,6 @@ function Remove-WindowsBloatware {
         'Microsoft.ZuneMusic'                    # Media Player
         'Microsoft.ZuneVideo'                    # Movies & TV
         'MicrosoftCorporationII.MicrosoftFamily'
-        'MicrosoftCorporationII.QuickAssist'
         'MicrosoftTeams'
         'MSTeams'
     )
