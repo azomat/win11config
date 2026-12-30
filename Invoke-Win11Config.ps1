@@ -45,7 +45,7 @@ function Set-RegistryValue {
 . .\Set-PersonalizationSettings.ps1
 . .\Remove-OneDrive.ps1
 . .\Remove-WindowsBloatware.ps1
-. .\Install-WingetApps.ps1
+#. .\Install-WingetApps.ps1
 
 #endregion
 
