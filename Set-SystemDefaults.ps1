@@ -51,7 +51,11 @@ function Set-SystemDefaults {
         }
     }
 
-    # 4. Delete shortcuts from Public Desktop (applies to all users)
+    # 4. Performance: Enable Hardware-Accelerated GPU Scheduling (HAGS)
+    Write-Host 'Enabling Hardware-Accelerated GPU Scheduling (HAGS)...'
+    Set-RegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name 'HwSchMode' -Value 2 -Type DWord
+
+    # 5. Delete shortcuts from Public Desktop (applies to all users)
     Write-Host 'Removing Public Desktop shortcuts...'
     $publicDesktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
     if ($publicDesktop -and (Test-Path -Path $publicDesktop -ErrorAction SilentlyContinue)) {

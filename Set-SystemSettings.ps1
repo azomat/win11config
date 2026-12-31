@@ -102,7 +102,11 @@ function Set-SystemSettings {
     # Turn on "Notify me when a restart is required to finish updating"
     & $setRegDWord -Path $wuUxPath -Name 'RestartNotificationsAllowed2' -Value 1
 
-    # 7. Temporarily disable UCPD (UserChoice Protection Driver) so post-reboot setup can apply Widgets policies
+    # 7. Enable Win32 Long Paths (> 260 characters) for dev/cloud/AI tooling
+    Write-Host 'Enabling Win32 Long Paths...'
+    & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -Value 1
+
+    # 8. Temporarily disable UCPD (UserChoice Protection Driver) so post-reboot setup can apply Widgets policies
     #    (Invoke-Win11SystemSetup.ps1 re-enables UCPD once machine-wide setup completes)
     $ucpdRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\UCPD'
     if (Test-Path -Path $ucpdRegPath) {

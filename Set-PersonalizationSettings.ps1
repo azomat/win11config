@@ -193,6 +193,22 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
     # Disable AutoPlay for removable media
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' -Name 'DisableAutoplay' -Value 1 -Type DWord
 
+    # Disable Game DVR / Game Bar background capture (per-user)
+    Write-Host 'Disabling Game DVR / Game Bar background capture...'
+    Set-RegistryValue -Path 'HKCU:\System\GameConfigStore'                                 -Name 'GameDVR_Enabled'           -Value 0 -Type DWord
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'      -Name 'AppCaptureEnabled'         -Value 0 -Type DWord
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\GameBar'                             -Name 'UseNexusForGameBarEnabled' -Value 0 -Type DWord
+
+    # Enable Storage Sense (weekly cleanup of temp files & Recycle Bin > 30 days; never auto-delete Downloads)
+    Write-Host 'Enabling Storage Sense (temp files & Recycle Bin cleanup)...'
+    $storageSensePath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
+    Set-RegistryValue -Path $storageSensePath -Name '01'   -Value 1  -Type DWord  # Enable Storage Sense
+    Set-RegistryValue -Path $storageSensePath -Name '04'   -Value 1  -Type DWord  # Clean up temporary files
+    Set-RegistryValue -Path $storageSensePath -Name '08'   -Value 1  -Type DWord  # Automatically empty Recycle Bin
+    Set-RegistryValue -Path $storageSensePath -Name '256'  -Value 30 -Type DWord  # Delete Recycle Bin files older than 30 days
+    Set-RegistryValue -Path $storageSensePath -Name '512'  -Value 0  -Type DWord  # Never auto-delete Downloads folder
+    Set-RegistryValue -Path $storageSensePath -Name '2048' -Value 7  -Type DWord  # Run every 7 days
+
     # 11. 24-hour time format (per-user regional format)
     Write-Host 'Configuring 24-hour time format...'
     $intlPath = 'HKCU:\Control Panel\International'
