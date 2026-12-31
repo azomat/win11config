@@ -105,29 +105,11 @@ function Remove-WindowsBloatware {
         }
     }
 
-    # 3. Prevent Windows from silently reinstalling consumer/sponsored apps
-    Write-Host 'Applying policies to block automatic app reinstalls...'
+    # 3. Prevent Windows from silently reinstalling consumer/sponsored apps (machine policy)
+    Write-Host 'Applying machine policies to block automatic app reinstalls...'
     $cloudContentPolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'
     Set-RegistryValue -Path $cloudContentPolicy -Name 'DisableWindowsConsumerFeatures' -Value 1 -Type DWord
     Set-RegistryValue -Path $cloudContentPolicy -Name 'DisableCloudOptimizedContent'   -Value 1 -Type DWord
-
-    $cdmPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
-    $cdmSettings = @(
-        'ContentDeliveryAllowed'
-        'OemPreInstalledAppsEnabled'
-        'PreInstalledAppsEnabled'
-        'PreInstalledAppsEverEnabled'
-        'SilentInstalledAppsEnabled'
-        'SubscribedContent-338388Enabled'
-        'SubscribedContent-338389Enabled'
-        'SubscribedContent-353694Enabled'
-        'SubscribedContent-353696Enabled'
-        'SystemPaneSuggestionsEnabled'
-    )
-
-    foreach ($setting in $cdmSettings) {
-        Set-RegistryValue -Path $cdmPath -Name $setting -Value 0 -Type DWord
-    }
 
     Write-Host 'Bloatware removal module complete.' -ForegroundColor Green
 }

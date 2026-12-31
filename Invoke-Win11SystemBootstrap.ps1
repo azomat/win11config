@@ -1,6 +1,20 @@
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
 
+<#
+.SYNOPSIS
+    Stage 1 (One-Time, Run by sysman): Bootstraps a newly built Windows 11 system.
+.DESCRIPTION
+    Runs in built-in Windows PowerShell 5.1 as Administrator:
+      - Installs PowerShell 7 via Winget
+      - Creates C:\temp and sets System (Machine) TEMP/TMP
+      - Configures a fixed 8 GB pagefile
+      - Disables Remote Assistance, enables RDP (without NLA) on supported editions
+      - Configures Windows Update advanced options
+      - Temporarily disables UCPD so Stage 2 can apply Widgets policies
+      - Reboots the computer so the pagefile and UCPD changes take effect
+#>
+
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [switch]$NoReboot,
@@ -33,7 +47,6 @@ function Install-PowerShell7 {
         return
     }
 
-    # Ensure Winget is available (register App Installer if missing on a fresh Windows 11 PC)
     if (-not (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) {
         if ($PSCmdlet.ShouldProcess('Microsoft.DesktopAppInstaller', 'Register App Installer (Winget)')) {
             Write-Host 'Winget not found in PATH. Attempting to register App Installer...'
@@ -84,38 +97,37 @@ function Install-PowerShell7 {
 
 #region Execution
 
-# Always create the log directory and transcript, even during a -WhatIf dry run
 if (-not (Test-Path -Path $LogDirectory)) {
     New-Item -Path $LogDirectory -ItemType Directory -Force -WhatIf:$false | Out-Null
 }
 
 $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $modeTag   = if ($WhatIfPreference) { 'DRYRUN' } else { 'RUN' }
-$logFile   = Join-Path $LogDirectory "Win11Bootstrap_${modeTag}_${timestamp}.log"
+$logFile   = Join-Path $LogDirectory "Win11SystemBootstrap_${modeTag}_${timestamp}.log"
 $completed = $false
 
 Start-Transcript -Path $logFile -WhatIf:$false | Out-Null
 
 try {
-    Write-Host "Windows 11 Bootstrap Script started ($modeTag mode)" -ForegroundColor Yellow
+    Write-Host "Windows 11 System Bootstrap (Stage 1) started ($modeTag mode)" -ForegroundColor Yellow
     Write-Host "Log file: $logFile"
 
     Install-PowerShell7
     Set-SystemSettings
 
     $completed = $true
-    Write-Host "`nBootstrap steps finished." -ForegroundColor Green
+    Write-Host "`nStage 1 (System Bootstrap) finished." -ForegroundColor Green
 } finally {
     Stop-Transcript | Out-Null
 }
 
 if ($completed -and -not $NoReboot) {
-    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'Restart computer to apply pagefile and environment changes')) {
-        Write-Host 'Rebooting system now...' -ForegroundColor Yellow
+    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'Restart computer to apply pagefile and UCPD changes')) {
+        Write-Host 'Rebooting system now... After reboot, run Invoke-Win11SystemSetup.ps1 in PowerShell 7 as sysman.' -ForegroundColor Yellow
         Restart-Computer -Force
     }
 } elseif ($completed -and $NoReboot) {
-    Write-Host 'Reboot skipped (-NoReboot specified). Please reboot before running Invoke-Win11Config.ps1 in PowerShell 7.' -ForegroundColor Yellow
+    Write-Host 'Reboot skipped (-NoReboot specified). Reboot before running Invoke-Win11SystemSetup.ps1 in PowerShell 7.' -ForegroundColor Yellow
 }
 
 #endregion
