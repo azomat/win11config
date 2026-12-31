@@ -102,10 +102,11 @@ function Set-PersonalizationSettings {
         [Win32.DesktopPersonalization]::SetSysColors(1, [int[]]@(1), [int[]]@(0x006B5C51)) | Out-Null
     }
 
-    # 5. Taskbar: Align left, hide Search box, hide Task View, hide Widgets (HKCU)
-    Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, and Widgets)...'
-    Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarAl'          -Value 0 -Type DWord
-    Set-RegistryValue -Path $explorerAdvPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
+    # 5. Taskbar: Align left, hide Search box, hide Task View, hide Widgets (HKCU), enable Taskbar "End Task"
+    Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, Widgets; enabling End Task)...'
+    Set-RegistryValue -Path $explorerAdvPath                                        -Name 'TaskbarAl'          -Value 0 -Type DWord
+    Set-RegistryValue -Path $explorerAdvPath                                        -Name 'ShowTaskViewButton' -Value 0 -Type DWord
+    Set-RegistryValue -Path "$explorerAdvPath\TaskbarDeveloperSettings"             -Name 'TaskbarEndTask'     -Value 1 -Type DWord
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'SearchboxTaskbarMode' -Value 0 -Type DWord
     try {
         Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarDa' -Value 0 -Type DWord
@@ -549,13 +550,31 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         Write-Warning "Failed to configure default app associations: $($_.Exception.Message)"
     }
 
-    # --- Microsoft Windows Terminal ---
-    Write-Host 'Setting Windows Terminal default profile to PowerShell 7...'
+    # --- Hack Nerd Font & Microsoft Windows Terminal ---
+    $ompExe = @(
+        (Get-Command -Name 'oh-my-posh' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+        (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin\oh-my-posh.exe')
+        (Join-Path $env:ProgramFiles 'oh-my-posh\bin\oh-my-posh.exe')
+    ) | Where-Object { $_ -and (Test-Path -Path $_ -ErrorAction SilentlyContinue) } | Select-Object -First 1
+
+    if ($ompExe) {
+        Write-Host 'Installing Hack Nerd Font via Oh My Posh...'
+        if ($PSCmdlet.ShouldProcess('Hack Nerd Font', 'Install Nerd Font via oh-my-posh')) {
+            & $ompExe font install Hack
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "oh-my-posh font install Hack returned exit code $LASTEXITCODE."
+            }
+        }
+    } else {
+        Write-Warning 'oh-my-posh.exe not found; skipping Hack Nerd Font installation.'
+    }
+
+    Write-Host 'Setting Windows Terminal default profile to PowerShell 7 and default font to Hack Nerd Font...'
     $wtSettingsDir   = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
     $wtSettingsFile  = Join-Path $wtSettingsDir 'settings.json'
     $pwshProfileGuid = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
 
-    if ($PSCmdlet.ShouldProcess($wtSettingsFile, "Set defaultProfile to PowerShell 7 ($pwshProfileGuid)")) {
+    if ($PSCmdlet.ShouldProcess($wtSettingsFile, "Set defaultProfile to PowerShell 7 ($pwshProfileGuid) and default font to Hack Nerd Font")) {
         if (-not (Test-Path -Path $wtSettingsDir)) {
             New-Item -Path $wtSettingsDir -ItemType Directory -Force | Out-Null
         }
@@ -574,8 +593,71 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
             $wtSettings = @{}
         }
 
-        $wtSettings['defaultProfile'] = $pwshProfileGuid
+        if (-not $wtSettings.ContainsKey('profiles') -or $wtSettings['profiles'] -isnot [hashtable]) {
+            $wtSettings['profiles'] = @{}
+        }
+        if (-not $wtSettings['profiles'].ContainsKey('defaults') -or $wtSettings['profiles']['defaults'] -isnot [hashtable]) {
+            $wtSettings['profiles']['defaults'] = @{}
+        }
+        if (-not $wtSettings['profiles']['defaults'].ContainsKey('font') -or $wtSettings['profiles']['defaults']['font'] -isnot [hashtable]) {
+            $wtSettings['profiles']['defaults']['font'] = @{}
+        }
+
+        $wtSettings['defaultProfile']                       = $pwshProfileGuid
+        $wtSettings['profiles']['defaults']['font']['face'] = 'Hack Nerd Font'
         $wtSettings | ConvertTo-Json -Depth 10 | Set-Content -Path $wtSettingsFile -Encoding UTF8
+    }
+
+    # --- Oh My Posh (PowerShell 7 profile for Windows Terminal, VS Code, and all PowerShell hosts) ---
+    Write-Host 'Configuring Oh My Posh in PowerShell profile...'
+    # Use CurrentUserAllHosts (Documents\PowerShell\profile.ps1) so Oh My Posh loads in Windows Terminal, VS Code, and all PS7 hosts
+    $psProfilePath = if ($PROFILE -and $PROFILE.PSObject.Properties['CurrentUserAllHosts'] -and $PROFILE.CurrentUserAllHosts) {
+        $PROFILE.CurrentUserAllHosts
+    } elseif ($PROFILE) {
+        [string]$PROFILE
+    } else {
+        Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\profile.ps1'
+    }
+    $ompProfileLines = @(
+        '$env:VIRTUAL_ENV_DISABLE_PROMPT = 1'
+        'oh-my-posh init pwsh --config "negligible" | Invoke-Expression'
+    )
+
+    if ($PSCmdlet.ShouldProcess($psProfilePath, 'Ensure PowerShell profile exists and add Oh My Posh initialization')) {
+        if (-not (Test-Path -Path $psProfilePath -PathType Leaf)) {
+            New-Item -Path $psProfilePath -Type File -Force | Out-Null
+        }
+
+        $existingProfile = Get-Content -Path $psProfilePath -Raw -ErrorAction SilentlyContinue
+        foreach ($line in $ompProfileLines) {
+            if (-not $existingProfile -or ($existingProfile -notmatch [regex]::Escape($line))) {
+                Add-Content -Path $psProfilePath -Value $line -Encoding UTF8
+            }
+        }
+    }
+
+    # --- Git global defaults ---
+    $gitExe = @(
+        (Get-Command -Name 'git' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+        (Join-Path $env:ProgramFiles 'Git\cmd\git.exe')
+    ) | Where-Object { $_ -and (Test-Path -Path $_ -ErrorAction SilentlyContinue) } | Select-Object -First 1
+
+    if ($gitExe) {
+        Write-Host 'Configuring Git global defaults...'
+        $gitDefaults = [ordered]@{
+            'core.longpaths'     = 'true'
+            'init.defaultBranch' = 'main'
+            'core.autocrlf'      = 'true'
+            'credential.helper'  = 'manager'
+        }
+        foreach ($key in $gitDefaults.Keys) {
+            $val = $gitDefaults[$key]
+            if ($PSCmdlet.ShouldProcess("git config --global $key", "Set to '$val'")) {
+                & $gitExe config --global $key $val
+            }
+        }
+    } else {
+        Write-Host 'git.exe not found; skipping Git global defaults.' -ForegroundColor DarkGray
     }
 
     # --- Open-Shell ---
