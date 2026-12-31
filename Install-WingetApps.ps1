@@ -1,18 +1,17 @@
 function Install-WingetApps {
     [CmdletBinding(SupportsShouldProcess)]
     param(
-        # Replace or edit these IDs with your preferred apps (find IDs via: winget search "<name>")
-        [string[]]$AppIds = @(
-            "Open-Shell.Open-Shell-Menu --custom 'ADDLOCAL=StartMenu' "
+        # Replace or edit these entries with your preferred apps (find IDs via: winget search "<name>")
+        # Each entry can be a plain Winget ID string or a hashtable: @{ Id = '...'; Custom = '...'; ExtraArgs = @(...) }
+        [object[]]$AppIds = @(
+            @{ Id = 'Open-Shell.Open-Shell-Menu'; Custom = 'ADDLOCAL=StartMenu' }
             "Microsoft.WindowsTerminal"
             "JanDeDobbeleer.OhMyPosh"
             "Microsoft.PowerToys"
             "7zip.7zip"
             "Notepad++.Notepad++"
             "Brave.Brave"
-            "SiberSystems.RoboForm"
             "KDE.Okular"
-            "Adobe.Acrobat.Reader.32-bit"
             "dotPDN.PaintDotNet"
             "JGraph.Draw"
             "Inkscape.Inkscape"
@@ -49,7 +48,17 @@ function Install-WingetApps {
     # 3. Check and install each package
     $failedApps = [System.Collections.Generic.List[string]]::new()
 
-    foreach ($id in $AppIds) {
+    foreach ($entry in $AppIds) {
+        if ($entry -is [hashtable]) {
+            $id        = $entry['Id']
+            $custom    = $entry['Custom']
+            $extraArgs = $entry['ExtraArgs']
+        } else {
+            $id        = [string]$entry
+            $custom    = $null
+            $extraArgs = $null
+        }
+
         # Skip if already installed (keeps the script idempotent on re-runs)
         & winget list --id $id --exact --accept-source-agreements --disable-interactivity *> $null
         if ($LASTEXITCODE -eq 0) {
@@ -59,7 +68,7 @@ function Install-WingetApps {
 
         if ($PSCmdlet.ShouldProcess($id, 'Install application via Winget')) {
             Write-Host "Installing $id..."
-            $wingetArgs = @(
+            $wingetArgs = [System.Collections.Generic.List[string]]@(
                 'install'
                 '--id', $id
                 '--exact'
@@ -68,6 +77,16 @@ function Install-WingetApps {
                 '--accept-source-agreements'
                 '--disable-interactivity'
             )
+
+            if ($custom) {
+                $wingetArgs.Add('--custom')
+                $wingetArgs.Add($custom)
+            }
+            if ($extraArgs) {
+                foreach ($arg in @($extraArgs)) {
+                    $wingetArgs.Add([string]$arg)
+                }
+            }
 
             & winget @wingetArgs
             $exitCode = $LASTEXITCODE

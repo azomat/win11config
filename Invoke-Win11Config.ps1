@@ -5,6 +5,7 @@
 param(
     [string[]]$Only,
     [string[]]$Skip,
+    [switch]$NoReboot,
     [string]$LogDirectory = (Join-Path ($PSScriptRoot ? $PSScriptRoot : $PWD.Path) 'Logs')
 )
 
@@ -42,10 +43,10 @@ function Set-RegistryValue {
 
 . .\Set-PowerSettings.ps1
 . .\Set-PrivacyDefaults.ps1
-. .\Set-PersonalizationSettings.ps1
 . .\Remove-OneDrive.ps1
 . .\Remove-WindowsBloatware.ps1
 . .\Install-WingetApps.ps1
+. .\Set-PersonalizationSettings.ps1
 
 #endregion
 
@@ -54,10 +55,10 @@ function Set-RegistryValue {
 $modules = @(
     @{ Name = 'Power';           Action = { Set-PowerSettings } }
     @{ Name = 'Privacy';         Action = { Set-PrivacyDefaults } }
-    @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
     @{ Name = 'OneDrive';        Action = { Remove-OneDrive } }
     @{ Name = 'Bloatware';       Action = { Remove-WindowsBloatware } }
     @{ Name = 'WingetApps';      Action = { Install-WingetApps } }
+    @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
 )
 
 # Always create the log directory and transcript, even during a -WhatIf dry run
@@ -68,6 +69,7 @@ if (-not (Test-Path $LogDirectory)) {
 $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $modeTag   = $WhatIfPreference ? 'DRYRUN' : 'RUN'
 $logFile   = Join-Path $LogDirectory "Win11Config_${modeTag}_${timestamp}.log"
+$completed = $false
 
 Start-Transcript -Path $logFile -WhatIf:$false | Out-Null
 
@@ -92,9 +94,29 @@ try {
         }
     }
 
+    # Re-enable UCPD (UserChoice Protection Driver) if it was disabled during bootstrap
+    $ucpdRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\UCPD'
+    if (Test-Path -Path $ucpdRegPath) {
+        Write-Section 'Re-enabling UCPD Driver'
+        Set-RegistryValue -Path $ucpdRegPath -Name 'Start' -Value 3 -Type DWord
+        if ($PSCmdlet.ShouldProcess('\Microsoft\Windows\AppxDeploymentClient\UCPD velocity', 'Enable scheduled task')) {
+            Enable-ScheduledTask -TaskPath '\Microsoft\Windows\AppxDeploymentClient\' -TaskName 'UCPD velocity' -ErrorAction SilentlyContinue | Out-Null
+        }
+    }
+
+    $completed = $true
     Write-Host "`nAll selected modules finished." -ForegroundColor Green
 } finally {
-    Stop-Transcript -WhatIf:$false | Out-Null
+    Stop-Transcript | Out-Null
+}
+
+if ($completed -and -not $NoReboot) {
+    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'Restart computer to complete Windows 11 configuration')) {
+        Write-Host 'Rebooting system now...' -ForegroundColor Yellow
+        Restart-Computer -Force
+    }
+} elseif ($completed -and $NoReboot) {
+    Write-Host 'Reboot skipped (-NoReboot specified). Please reboot to finish applying all settings.' -ForegroundColor Yellow
 }
 
 #endregion

@@ -38,7 +38,6 @@ function Remove-WindowsBloatware {
         'Microsoft.ZuneMusic'                    # Media Player
         'Microsoft.ZuneVideo'                    # Movies & TV
         'MicrosoftCorporationII.MicrosoftFamily'
-        'MicrosoftCorporationII.QuickAssist'
         'MicrosoftTeams'
         'MSTeams'
     )
@@ -46,30 +45,62 @@ function Remove-WindowsBloatware {
         #'Microsoft.MicrosoftOfficeHub'           # Microsoft 365 Hub
         #'Microsoft.MicrosoftSolitaireCollection'
 
-    # 1. Remove installed packages for all existing users
+    # Suppress noisy Appx/DISM progress bars (prevents terminal slowdown/freezes in PS7 WinPSCompatSession)
+    $ProgressPreference = 'SilentlyContinue'
+
+    # 1. Remove installed packages for all existing users (fall back to current user if -AllUsers is denied)
     Write-Host 'Scanning installed Appx packages...'
     $installedPackages = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
 
     foreach ($appName in $bloatwareApps) {
         $matches = @($installedPackages | Where-Object { $_.Name -like $appName })
         foreach ($pkg in $matches) {
-            if ($PSCmdlet.ShouldProcess($pkg.PackageFullName, 'Remove installed Appx package (AllUsers)')) {
+            if ($PSCmdlet.ShouldProcess($pkg.PackageFullName, 'Remove installed Appx package')) {
                 Write-Host "Removing installed app: $($pkg.Name)"
-                Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction SilentlyContinue
+                try {
+                    Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
+                } catch {
+                    try {
+                        Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop
+                    } catch {
+                        Write-Warning "Could not remove installed app '$($pkg.Name)': $($_.Exception.Message)"
+                    }
+                }
             }
         }
     }
 
-    # 2. Remove provisioned packages so they do not install for new user accounts
-    Write-Host 'Scanning provisioned Appx packages...'
-    $provisionedPackages = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue)
+    # 2. Remove provisioned packages via native dism.exe so they do not reinstall for new users
+    #    (Avoids PowerShell 7 WinPSCompatSession Dism cmdlet hangs and 'Class not registered' errors)
+    Write-Host 'Scanning provisioned Appx packages via DISM...'
+    $dismOutput = & dism.exe /Online /Get-ProvisionedAppxPackages /English
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "DISM failed to list provisioned Appx packages (exit code: $LASTEXITCODE)."
+    } else {
+        $provisionedPackages = [System.Collections.Generic.List[hashtable]]::new()
+        $currentDisplay = $null
+        foreach ($line in $dismOutput) {
+            if ($line -match '^\s*DisplayName\s*:\s*(.+)$') {
+                $currentDisplay = $Matches[1].Trim()
+            } elseif ($line -match '^\s*PackageName\s*:\s*(.+)$' -and $currentDisplay) {
+                $provisionedPackages.Add(@{
+                    DisplayName = $currentDisplay
+                    PackageName = $Matches[1].Trim()
+                })
+                $currentDisplay = $null
+            }
+        }
 
-    foreach ($appName in $bloatwareApps) {
-        $matches = @($provisionedPackages | Where-Object { $_.DisplayName -like $appName })
-        foreach ($pkg in $matches) {
-            if ($PSCmdlet.ShouldProcess($pkg.PackageName, 'Remove provisioned Appx package')) {
-                Write-Host "Deprovisioning app: $($pkg.DisplayName)"
-                Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -ErrorAction SilentlyContinue | Out-Null
+        foreach ($appName in $bloatwareApps) {
+            $matches = @($provisionedPackages | Where-Object { $_.DisplayName -like $appName })
+            foreach ($pkg in $matches) {
+                if ($PSCmdlet.ShouldProcess($pkg.PackageName, 'Remove provisioned Appx package via DISM')) {
+                    Write-Host "Deprovisioning app: $($pkg.DisplayName)"
+                    & dism.exe /Online /Remove-ProvisionedAppxPackage "/PackageName:$($pkg.PackageName)" /NoRestart | Out-Null
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Warning "Could not deprovision app '$($pkg.DisplayName)' (DISM exit code: $LASTEXITCODE)."
+                    }
+                }
             }
         }
     }
