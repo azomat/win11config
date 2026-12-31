@@ -190,6 +190,9 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
     Set-RegistryValue -Path $controlPanelPath -Name 'StartupPage'      -Value 1 -Type DWord  # Icons view
     Set-RegistryValue -Path $controlPanelPath -Name 'AllItemsIconView' -Value 0 -Type DWord  # Large icons
 
+    # Disable AutoPlay for removable media
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' -Name 'DisableAutoplay' -Value 1 -Type DWord
+
     # 11. 24-hour time format (per-user regional format)
     Write-Host 'Configuring 24-hour time format...'
     $intlPath = 'HKCU:\Control Panel\International'
