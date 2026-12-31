@@ -1,0 +1,19 @@
+[
+  { "Id": "Open-Shell.Open-Shell-Menu", "Custom": "ADDLOCAL=StartMenu" },
+  { "Id": "Microsoft.WindowsTerminal" },
+  { "Id": "JanDeDobbeleer.OhMyPosh" },
+  { "Id": "Microsoft.PowerToys" },
+  { "Id": "7zip.7zip" },
+  { "Id": "Notepad++.Notepad++" },
+  { "Id": "Brave.Brave" },
+  { "Id": "KDE.Okular" },
+  { "Id": "dotPDN.PaintDotNet" },
+  { "Id": "JGraph.Draw" },
+  { "Id": "Inkscape.Inkscape" },
+  { "Id": "VideoLAN.VLC" },
+  { "Id": "Doist.Todoist" },
+  { "Id": "OpenWhisperSystems.Signal" },
+  { "Id": "Telegram.TelegramDesktop" },
+  { "Id": "Git.Git" },
+  { "Id": "Microsoft.VisualStudioCode" }
+]

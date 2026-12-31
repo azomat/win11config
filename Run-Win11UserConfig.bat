@@ -1,6 +1,7 @@
 @echo off
 setlocal
 
+:: Stage 3 (Per-User, Elevated): User Configuration, Apps & Personalization in PowerShell 7
 :: Self-elevate via UAC if not already running as Administrator
 net session >nul 2>&1
 if %errorlevel% neq 0 (
@@ -19,15 +20,9 @@ cd /d "%~dp0"
 where pwsh.exe >nul 2>&1
 if %errorlevel% neq 0 (
     echo PowerShell 7 ^(pwsh.exe^) was not found in PATH.
-    echo Please run Run-Win11Bootstrap.bat first and reboot, then try again.
-    echo.
-    pause
+    echo Please run Run-Win11SystemBootstrap.bat first and reboot, then try again.
     exit /b 1
 )
 
-pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Invoke-Win11Config.ps1" %*
-set "EXIT_CODE=%errorlevel%"
-
-echo.
-pause
-exit /b %EXIT_CODE%
+pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Invoke-Win11UserConfig.ps1" %*
+exit /b %errorlevel%

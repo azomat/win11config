@@ -17,13 +17,12 @@ function Set-SystemSettings {
         Write-Host "Directory already exists: $TempDirectory" -ForegroundColor DarkGray
     }
 
-    # 2. Set User and System TEMP (and TMP) environment variables to C:\temp
-    Write-Host "Setting User and System TEMP/TMP environment variables to $TempDirectory..."
-    foreach ($scope in @('User', 'Machine')) {
-        foreach ($varName in @('TEMP', 'TMP')) {
-            if ($PSCmdlet.ShouldProcess("$scope\$varName", "Set environment variable to '$TempDirectory'")) {
-                [System.Environment]::SetEnvironmentVariable($varName, $TempDirectory, $scope)
-            }
+    # 2. Set System (Machine) TEMP and TMP environment variables to C:\temp
+    #    (Per-user TEMP/TMP variables are set in Invoke-Win11UserConfig.ps1 for each user)
+    Write-Host "Setting System (Machine) TEMP/TMP environment variables to $TempDirectory..."
+    foreach ($varName in @('TEMP', 'TMP')) {
+        if ($PSCmdlet.ShouldProcess("Machine\$varName", "Set environment variable to '$TempDirectory'")) {
+            [System.Environment]::SetEnvironmentVariable($varName, $TempDirectory, 'Machine')
         }
     }
 
@@ -86,23 +85,25 @@ function Set-SystemSettings {
 
     # 6. Windows Update -> Advanced options
     Write-Host 'Configuring Windows Update advanced options...'
-    # Turn on "Receive updates for other Microsoft products" via Microsoft Update COM ServiceManager
+    # Turn on "Receive updates for other Microsoft products" (COM ServiceManager + UX registry toggle)
+    $wuUxPath    = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
     $muServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
     if ($PSCmdlet.ShouldProcess('Microsoft Update Service', 'Enable receiving updates for other Microsoft products')) {
         $serviceManager = New-Object -ComObject 'Microsoft.Update.ServiceManager'
-        $isRegistered   = $serviceManager.Services | Where-Object { $_.ServiceID -eq $muServiceId }
+        $isRegistered   = $serviceManager.Services | Where-Object { $_.ServiceID -eq $muServiceId -and $_.IsRegisteredWithAU }
         if (-not $isRegistered) {
             $serviceManager.AddService2($muServiceId, 7, '') | Out-Null
         } else {
-            Write-Host 'Microsoft Update service is already registered.' -ForegroundColor DarkGray
+            Write-Host 'Microsoft Update service is already registered with Automatic Updates.' -ForegroundColor DarkGray
         }
     }
+    & $setRegDWord -Path $wuUxPath -Name 'AllowMUUpdateService' -Value 1
 
     # Turn on "Notify me when a restart is required to finish updating"
-    & $setRegDWord -Path 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name 'RestartNotificationsAllowed2' -Value 1
+    & $setRegDWord -Path $wuUxPath -Name 'RestartNotificationsAllowed2' -Value 1
 
-    # 7. Temporarily disable UCPD (UserChoice Protection Driver) so post-reboot config can modify taskbar/lock screen Widgets settings
-    #    (Invoke-Win11Config.ps1 re-enables UCPD once all configuration modules complete)
+    # 7. Temporarily disable UCPD (UserChoice Protection Driver) so post-reboot setup can apply Widgets policies
+    #    (Invoke-Win11SystemSetup.ps1 re-enables UCPD once machine-wide setup completes)
     $ucpdRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\UCPD'
     if (Test-Path -Path $ucpdRegPath) {
         Write-Host 'Temporarily disabling UCPD driver for post-reboot configuration...'

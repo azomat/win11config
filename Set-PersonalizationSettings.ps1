@@ -1,25 +1,58 @@
 function Set-PersonalizationSettings {
     [CmdletBinding(SupportsShouldProcess)]
-    param()
+    param(
+        [string]$TempDirectory = 'C:\temp'
+    )
 
-    Write-Section 'Applying Windows 11 Personalization Settings'
+    Write-Section 'Applying Per-User Windows 11 Personalization Settings'
 
     $personalizePath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     $dwmPath         = 'HKCU:\Software\Microsoft\Windows\DWM'
     $accentPath      = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
     $explorerAdvPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
     $desktopPath     = 'HKCU:\Control Panel\Desktop'
-    $dshPolicyPath   = 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh'
 
-    # 1. Colors mode: Custom (Windows = Dark, Apps = Light) & disable Transparency effects
+    # 1. Set current user's TEMP and TMP environment variables to C:\temp and clean up previous user temp folder
+    Write-Host "Setting User TEMP/TMP environment variables to $TempDirectory..."
+    $previousTempDirs = @(
+        [System.Environment]::GetEnvironmentVariable('TEMP', 'User')
+        [System.Environment]::GetEnvironmentVariable('TMP', 'User')
+        (Join-Path $env:LOCALAPPDATA 'Temp')
+    ) | Where-Object { $_ } | ForEach-Object {
+        [System.Environment]::ExpandEnvironmentVariables($_).TrimEnd('\')
+    } | Select-Object -Unique
+
+    foreach ($varName in @('TEMP', 'TMP')) {
+        if ($PSCmdlet.ShouldProcess("User\$varName", "Set environment variable to '$TempDirectory'")) {
+            [System.Environment]::SetEnvironmentVariable($varName, $TempDirectory, 'User')
+            [System.Environment]::SetEnvironmentVariable($varName, $TempDirectory, 'Process')
+        }
+    }
+
+    $normalizedTarget = $TempDirectory.TrimEnd('\')
+    $userProfileRoot  = $env:USERPROFILE.TrimEnd('\') + '\'
+    foreach ($oldTempDir in $previousTempDirs) {
+        # Safety guard: only remove folders inside the current user's profile and never the new target folder
+        if ($oldTempDir -ieq $normalizedTarget) { continue }
+        if (-not $oldTempDir.StartsWith($userProfileRoot, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not (Test-Path -Path $oldTempDir -PathType Container -ErrorAction SilentlyContinue)) { continue }
+
+        if ($PSCmdlet.ShouldProcess($oldTempDir, 'Delete previous user temp folder')) {
+            Write-Host "Cleaning up previous user temp folder: $oldTempDir..."
+            Get-ChildItem -Path $oldTempDir -Force -ErrorAction SilentlyContinue |
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $oldTempDir -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    # 2. Colors mode: Custom (Windows = Dark, Apps = Light) & disable Transparency effects
     Write-Host 'Setting Custom color mode (Dark Windows, Light Apps) and disabling transparency...'
     Set-RegistryValue -Path $personalizePath -Name 'SystemUsesLightTheme' -Value 0 -Type DWord
     Set-RegistryValue -Path $personalizePath -Name 'AppsUseLightTheme'    -Value 1 -Type DWord
     Set-RegistryValue -Path $personalizePath -Name 'EnableTransparency'   -Value 0 -Type DWord
 
-    # 2. Accent color: #0063B1, shown on Start/taskbar and title bars/window borders
+    # 3. Accent color: #0063B1, shown on Start/taskbar and title bars/window borders
     Write-Host 'Setting accent color (#0063B1) for Start, taskbar, title bars, and window borders...'
-    # Disable automatic accent color extraction from wallpaper
     Set-RegistryValue -Path $desktopPath -Name 'AutoColorization' -Value 0 -Type DWord
 
     # #0063B1 (RGB 0, 99, 177): ABGR = 0xFFB16300, ARGB (with DWM alpha 0xC4) = 0xC40063B1
@@ -43,15 +76,14 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $accentPath -Name 'StartColorMenu'        -Value $accentAbgr    -Type DWord
     Set-RegistryValue -Path $accentPath -Name 'AccentPalette'         -Value $accentPalette -Type Binary
 
-    # Show accent color on Start & taskbar (Personalize) and title bars & window borders (DWM)
     Set-RegistryValue -Path $personalizePath -Name 'ColorPrevalence' -Value 1 -Type DWord
     Set-RegistryValue -Path $dwmPath         -Name 'ColorPrevalence' -Value 1 -Type DWord
 
-    # 3. Desktop background: Solid color, Metal blue (#515C6B / RGB 81 92 107)
+    # 4. Desktop background: Solid color, Metal blue (#515C6B / RGB 81 92 107)
     Write-Host 'Setting desktop background to solid Metal blue...'
-    Set-RegistryValue -Path 'HKCU:\Control Panel\Colors'                                   -Name 'Background'     -Value '81 92 107' -Type String
-    Set-RegistryValue -Path $desktopPath                                                   -Name 'WallPaper'      -Value ''          -Type String
-    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -Name 'BackgroundType' -Value 1    -Type DWord
+    Set-RegistryValue -Path 'HKCU:\Control Panel\Colors'                                          -Name 'Background'     -Value '81 92 107' -Type String
+    Set-RegistryValue -Path $desktopPath                                                          -Name 'WallPaper'      -Value ''          -Type String
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -Name 'BackgroundType' -Value 1           -Type DWord
 
     if ($PSCmdlet.ShouldProcess('Desktop Background', 'Apply solid Metal blue desktop background via Win32 API')) {
         if (-not ('Win32.DesktopPersonalization' -as [type])) {
@@ -70,74 +102,79 @@ function Set-PersonalizationSettings {
         [Win32.DesktopPersonalization]::SetSysColors(1, [int[]]@(1), [int[]]@(0x006B5C51)) | Out-Null
     }
 
-    # 4. Taskbar: Align left, hide Search box, hide Task View, hide Widgets
+    # 5. Taskbar: Align left, hide Search box, hide Task View, hide Widgets (HKCU)
     Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, and Widgets)...'
     Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarAl'          -Value 0 -Type DWord
     Set-RegistryValue -Path $explorerAdvPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'SearchboxTaskbarMode' -Value 0 -Type DWord
     try {
-        Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarDa'             -Value 0 -Type DWord
-        Set-RegistryValue -Path $dshPolicyPath   -Name 'AllowNewsAndInterests' -Value 0 -Type DWord
+        Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarDa' -Value 0 -Type DWord
     } catch [System.UnauthorizedAccessException] {
-        Write-Warning 'Blocked by UCPD while hiding taskbar Widgets. Run Invoke-Win11Bootstrap.ps1 and reboot first, then re-run.'
+        # Safe to ignore when UCPD is active because HKLM\SOFTWARE\Policies\Microsoft\Dsh\AllowNewsAndInterests = 0 already hides Widgets
+        Write-Host 'TaskbarDa write skipped (UCPD active; Widgets are already disabled via machine policy).' -ForegroundColor DarkGray
     }
 
-    # 5. Screensaver: Blank after 10 minutes (600s), require logon on resume
+    # 6. Screensaver: Blank after 10 minutes (600s), require logon on resume
     Write-Host 'Configuring Blank screensaver (10 minutes, logon screen on resume)...'
     Set-RegistryValue -Path $desktopPath -Name 'SCRNSAVE.EXE'        -Value 'C:\Windows\System32\scrnsave.scr' -Type String
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaveActive'    -Value '1'                                -Type String
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaveTimeOut'   -Value '600'                              -Type String
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaverIsSecure' -Value '1'                                -Type String
 
-    # 6. Lock screen: Match desktop Metal blue background & remove all lock screen widgets
-    Write-Host 'Setting lock screen background to Metal blue and removing lock screen widgets...'
-    $lockScreenDir    = Join-Path $env:ProgramData 'Win11Config'
-    $lockScreenFile   = Join-Path $lockScreenDir 'MetalBlue.png'
+    # 7. Lock screen per-user settings: Metal blue background, disable Spotlight/tips, and remove lock screen widgets
+    Write-Host 'Setting per-user lock screen background to Metal blue and disabling lock screen widgets...'
+    $lockScreenDir   = Join-Path $env:LOCALAPPDATA 'Win11Config'
+    $lockScreenFile  = Join-Path $lockScreenDir 'MetalBlue.png'
     # 16x16 solid Metal blue (#515C6B / RGB 81 92 107) PNG
-    $metalBlueBase64  = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAdSURBVDhPYwiMyf5PCWZAFyAVjxowasCoAYPFAADvIxcfgu+uDAAAAABJRU5ErkJggg=='
+    $metalBlueBase64 = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAdSURBVDhPYwiMyf5PCWZAFyAVjxowasCoAYPFAADvIxcfgu+uDAAAAABJRU5ErkJggg=='
 
-    if ($PSCmdlet.ShouldProcess($lockScreenFile, 'Write solid Metal blue PNG for lock screen')) {
+    if ($PSCmdlet.ShouldProcess($lockScreenFile, 'Write solid Metal blue PNG and apply to current user lock screen')) {
         if (-not (Test-Path -Path $lockScreenDir)) {
             New-Item -Path $lockScreenDir -ItemType Directory -Force | Out-Null
         }
         [System.IO.File]::WriteAllBytes($lockScreenFile, [Convert]::FromBase64String($metalBlueBase64))
+
+        # Apply per-user lock screen image via Windows Runtime LockScreen API (no admin required)
+        $escapedPath = $lockScreenFile.Replace("'", "''")
+        $winRtScript = @"
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null
+[Windows.System.UserProfile.LockScreen,Windows.System.UserProfile,ContentType=WindowsRuntime] | Out-Null
+`$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { `$_.Name -eq 'AsTask' -and `$_.GetParameters().Count -eq 1 -and `$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation``1' })[0]
+`$asTaskAction  = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { `$_.Name -eq 'AsTask' -and `$_.GetParameters().Count -eq 1 -and `$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
+`$fileTask = `$asTaskGeneric.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke(`$null, @([Windows.Storage.StorageFile]::GetFileFromPathAsync('$escapedPath')))
+`$fileTask.Wait()
+`$setTask = `$asTaskAction.Invoke(`$null, @([Windows.System.UserProfile.LockScreen]::SetImageFileAsync(`$fileTask.Result)))
+`$setTask.Wait()
+"@
+        & powershell.exe -NoProfile -NonInteractive -Command $winRtScript
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Failed to apply per-user lock screen image via WinRT (exit code: $LASTEXITCODE)."
+        }
     }
 
-    # Disable Windows Spotlight and lock screen tips/fun facts
     $cdmPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
     Set-RegistryValue -Path $cdmPath -Name 'RotatingLockScreenEnabled'        -Value 0 -Type DWord
     Set-RegistryValue -Path $cdmPath -Name 'RotatingLockScreenOverlayEnabled' -Value 0 -Type DWord
     Set-RegistryValue -Path $cdmPath -Name 'SubscribedContent-338387Enabled'  -Value 0 -Type DWord
 
-    # Apply the Metal blue image to the lock screen via PersonalizationCSP
-    $cspPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP'
-    Set-RegistryValue -Path $cspPath -Name 'LockScreenImagePath'   -Value $lockScreenFile -Type String
-    Set-RegistryValue -Path $cspPath -Name 'LockScreenImageUrl'    -Value $lockScreenFile -Type String
-    Set-RegistryValue -Path $cspPath -Name 'LockScreenImageStatus' -Value 1               -Type DWord
-
-    # Remove all lock screen widgets (user setting + 24H2 machine policy)
     $lockScreenPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lock Screen'
     Set-RegistryValue -Path $lockScreenPath -Name 'LockScreenWidgetsEnabled' -Value 0  -Type DWord
     Set-RegistryValue -Path $lockScreenPath -Name 'DetailedStatusApp'        -Value '' -Type String
-    try {
-        Set-RegistryValue -Path $dshPolicyPath -Name 'DisableWidgetsOnLockScreen' -Value 1 -Type DWord
-    } catch [System.UnauthorizedAccessException] {
-        Write-Warning 'Blocked by UCPD while setting DisableWidgetsOnLockScreen. Run Invoke-Win11Bootstrap.ps1 and reboot first, then re-run.'
-    }
 
-    # 7. Show the full (classic) context menu by default on right-click
+    # 8. Show the full (classic) context menu by default on right-click
     Write-Host 'Enabling classic full right-click context menu...'
     $classicMenuPath = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
     Set-RegistryValue -Path $classicMenuPath -Name '(Default)' -Value '' -Type String
 
-    # 8. Disable Dynamic Lighting and foreground app lighting control
+    # 9. Disable Dynamic Lighting and foreground app lighting control
     Write-Host 'Disabling Dynamic Lighting and foreground app lighting control...'
     $lightingPath = 'HKCU:\Software\Microsoft\Lighting'
     Set-RegistryValue -Path $lightingPath -Name 'AmbientLightingEnabled'    -Value 0 -Type DWord
     Set-RegistryValue -Path $lightingPath -Name 'ControlledByForegroundApp' -Value 0 -Type DWord
 
-    # 9. File Explorer Folder Options -> View -> Advanced Settings
-    Write-Host 'Configuring File Explorer View & Navigation Pane settings...'
+    # 10. File Explorer Folder Options -> View -> Advanced Settings & Control Panel View
+    Write-Host 'Configuring File Explorer View, Navigation Pane, Copy Dialog, and Control Panel settings...'
     Set-RegistryValue -Path $explorerAdvPath -Name 'Hidden'                       -Value 1 -Type DWord  # Show hidden files, folders, and drives
     Set-RegistryValue -Path $explorerAdvPath -Name 'HideDrivesWithNoMedia'        -Value 0 -Type DWord  # Uncheck Hide empty drives
     Set-RegistryValue -Path $explorerAdvPath -Name 'HideFileExt'                  -Value 0 -Type DWord  # Uncheck Hide extensions for known file types
@@ -147,26 +184,21 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneShowAllCloudStates'    -Value 1 -Type DWord  # Navigation pane: Always show availability status
     Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneExpandToCurrentFolder' -Value 1 -Type DWord  # Navigation pane: Expand to open folder
     Set-RegistryValue -Path $explorerAdvPath -Name 'NavPaneShowAllFolders'        -Value 1 -Type DWord  # Navigation pane: Show all folders
-    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\OperationStatusManager' -Name 'EnthusiastMode' -Value 1 -Type DWord  # Always show full details in File Explorer copy/move dialog
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\OperationStatusManager' -Name 'EnthusiastMode' -Value 1 -Type DWord
 
-    # Control Panel: View by Large icons (StartupPage = 1 for Icons view; AllItemsIconView = 0 for Large icons)
     $controlPanelPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel'
-    Set-RegistryValue -Path $controlPanelPath -Name 'StartupPage'      -Value 1 -Type DWord
-    Set-RegistryValue -Path $controlPanelPath -Name 'AllItemsIconView' -Value 0 -Type DWord
+    Set-RegistryValue -Path $controlPanelPath -Name 'StartupPage'      -Value 1 -Type DWord  # Icons view
+    Set-RegistryValue -Path $controlPanelPath -Name 'AllItemsIconView' -Value 0 -Type DWord  # Large icons
 
-    # 10. Time zone (US Eastern - New York) and 24-hour time format
-    Write-Host 'Setting time zone to US Eastern (New York) and configuring 24-hour time format...'
-    if ($PSCmdlet.ShouldProcess('Time Zone', "Set time zone to 'Eastern Standard Time'")) {
-        Set-TimeZone -Id 'Eastern Standard Time'
-    }
-
+    # 11. 24-hour time format (per-user regional format)
+    Write-Host 'Configuring 24-hour time format...'
     $intlPath = 'HKCU:\Control Panel\International'
     Set-RegistryValue -Path $intlPath -Name 'sShortTime'  -Value 'HH:mm'    -Type String
     Set-RegistryValue -Path $intlPath -Name 'sTimeFormat' -Value 'HH:mm:ss' -Type String
     Set-RegistryValue -Path $intlPath -Name 'iTime'       -Value '1'        -Type String
     Set-RegistryValue -Path $intlPath -Name 'iTLZero'     -Value '1'        -Type String
 
-    # 11. Taskbar pinned apps (exact left-to-right order; replaces/unpins everything else)
+    # 12. Taskbar pinned apps (exact left-to-right order; replaces/unpins everything else)
     Write-Host 'Configuring taskbar pinned apps layout...'
     $startMenuRoots = @(
         (Join-Path $env:ALLUSERSPROFILE 'Microsoft\Windows\Start Menu\Programs')
@@ -258,9 +290,11 @@ function Set-PersonalizationSettings {
         }
     }
 
-    # 12. Microsoft Edge: Skip first-run experience, disable import/personalization/data sharing, and restore previous session tabs
-    Write-Host 'Configuring Microsoft Edge policies (skip FRE, no import/personalization/telemetry, restore previous tabs)...'
-    $edgePolicyPath = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+    # 13. Per-App User Customizations
+
+    # --- Microsoft Edge (per-user policies under HKCU + Vertical Tabs in user profile Preferences) ---
+    Write-Host 'Configuring Microsoft Edge per-user policies (skip FRE, no import/personalization/telemetry, disable sync, restore tabs, vertical tabs)...'
+    $edgePolicyPath = 'HKCU:\SOFTWARE\Policies\Microsoft\Edge'
     Set-RegistryValue -Path $edgePolicyPath -Name 'HideFirstRunExperience'                        -Value 1 -Type DWord  # Skip first-run setup wizard
     Set-RegistryValue -Path $edgePolicyPath -Name 'AutoImportAtFirstRun'                          -Value 4 -Type DWord  # 4 = AutoImportDisabled (bring over no data)
     Set-RegistryValue -Path $edgePolicyPath -Name 'ImportOnEachLaunch'                            -Value 0 -Type DWord  # Do not import browser data on launch
@@ -272,13 +306,12 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $edgePolicyPath -Name 'PromotionalTabsEnabled'                        -Value 0 -Type DWord  # Disable welcome/promotional tabs
     Set-RegistryValue -Path $edgePolicyPath -Name 'NewTabPageContentEnabled'                      -Value 0 -Type DWord  # Disable personalized MSN feed on New Tab Page
     Set-RegistryValue -Path $edgePolicyPath -Name 'UserFeedbackAllowed'                           -Value 0 -Type DWord  # Disable feedback prompts
-    Set-RegistryValue -Path $edgePolicyPath -Name 'SyncDisabled'                                  -Value 1 -Type DWord  # Disable all Edge profile sync options (Favorites, Settings, etc.)
+    Set-RegistryValue -Path $edgePolicyPath -Name 'SyncDisabled'                                  -Value 1 -Type DWord  # Disable all Edge profile sync options
     Set-RegistryValue -Path $edgePolicyPath -Name 'RestoreOnStartup'                              -Value 1 -Type DWord  # 1 = Restore tabs from previous session
     Set-RegistryValue -Path $edgePolicyPath -Name 'VerticalTabsAllowed'                           -Value 1 -Type DWord  # Ensure Vertical Tabs are allowed
 
-    # Enable Vertical Tabs in the default Edge profile Preferences JSON
-    $edgeProfileDir  = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default'
-    $edgePrefsFile   = Join-Path $edgeProfileDir 'Preferences'
+    $edgeProfileDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default'
+    $edgePrefsFile  = Join-Path $edgeProfileDir 'Preferences'
     if ($PSCmdlet.ShouldProcess($edgePrefsFile, 'Enable Vertical Tabs in Microsoft Edge Preferences')) {
         Get-Process -Name 'msedge' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
@@ -307,7 +340,7 @@ function Set-PersonalizationSettings {
         $edgePrefs | ConvertTo-Json -Depth 20 -Compress | Set-Content -Path $edgePrefsFile -Encoding UTF8
     }
 
-    # --- Microsoft.PowerToys ---
+    # --- Microsoft PowerToys ---
     $powerToysExe = @(
         (Join-Path $env:LOCALAPPDATA 'PowerToys\PowerToys.exe')
         (Join-Path $env:ProgramFiles 'PowerToys\PowerToys.exe')
@@ -316,11 +349,9 @@ function Set-PersonalizationSettings {
     if ($powerToysExe -or (Test-Path -Path (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys'))) {
         Write-Host 'Customizing Microsoft.PowerToys...'
 
-        # Silently accept EULA / terms for ZoomIt (Sysinternals) and Sysinternals utilities
         Set-RegistryValue -Path 'HKCU:\Software\Sysinternals'        -Name 'EulaAccepted' -Value 1 -Type DWord
         Set-RegistryValue -Path 'HKCU:\Software\Sysinternals\ZoomIt' -Name 'EulaAccepted' -Value 1 -Type DWord
 
-        # Disable all PowerToys utilities except Color Picker, Find My Mouse, Image Resizer, PowerRename, and ZoomIt
         $ptSettingsDir  = Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys'
         $ptSettingsFile = Join-Path $ptSettingsDir 'settings.json'
 
@@ -344,8 +375,7 @@ function Set-PersonalizationSettings {
             'ZoomIt'
         )
 
-        if ($PSCmdlet.ShouldProcess($ptSettingsFile, 'Configure PowerToys enabled utilities (enable only ColorPicker, FindMyMouse, Image Resizer, PowerRename, ZoomIt)')) {
-            # Stop PowerToys if running so it does not overwrite settings.json on exit
+        if ($PSCmdlet.ShouldProcess($ptSettingsFile, 'Configure PowerToys enabled utilities and run at startup')) {
             Get-Process -Name 'PowerToys*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
             if (-not (Test-Path -Path $ptSettingsDir)) {
@@ -362,15 +392,12 @@ function Set-PersonalizationSettings {
                 $settings['enabled'] = @{}
             }
 
-            # Disable all existing keys and all known PowerToys modules first
             foreach ($key in @($settings['enabled'].Keys)) {
                 $settings['enabled'][$key] = $false
             }
             foreach ($mod in $knownModules) {
                 $settings['enabled'][$mod] = $false
             }
-
-            # Enable only the requested utilities and configure PowerToys to run at startup
             foreach ($mod in $enabledModules) {
                 $settings['enabled'][$mod] = $true
             }
@@ -379,22 +406,18 @@ function Set-PersonalizationSettings {
             $settings | ConvertTo-Json -Depth 10 | Set-Content -Path $ptSettingsFile -Encoding UTF8
         }
 
-        # Register PowerToys in Current User Run key so it launches at Windows logon
         if ($powerToysExe) {
             Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'PowerToys' -Value "`"$powerToysExe`"" -Type String
         }
 
-        # Set PowerToys taskbar tray icon to always show (IsPromoted = 1)
         if ($PSCmdlet.ShouldProcess('PowerToys Taskbar Icon', 'Always show PowerToys icon in system tray (IsPromoted = 1)')) {
             if ($powerToysExe) {
-                # Start PowerToys so it applies settings.json and registers its NotifyIconSettings entry
                 Start-Process -FilePath $powerToysExe
             }
 
             $notifyRoot = 'HKCU:\Control Panel\NotifyIconSettings'
             $promoted   = $false
 
-            # Poll briefly for Explorer to create PowerToys' NotifyIconSettings subkey
             for ($attempt = 0; $attempt -lt 10; $attempt++) {
                 if (Test-Path -Path $notifyRoot) {
                     $trayKeys = Get-ChildItem -Path $notifyRoot -ErrorAction SilentlyContinue | Where-Object {
@@ -420,9 +443,12 @@ function Set-PersonalizationSettings {
 
     # --- Default App Associations (Brave, Okular, 7-Zip) ---
     Write-Host 'Configuring default app associations (Brave, Okular, 7-Zip)...'
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator
+    )
 
     try {
-        # Ensure 7-Zip ProgIDs exist for common archive formats if 7-Zip is installed (write to HKCU:\Software\Classes to avoid HKLM ACL denials)
+        # Ensure 7-Zip per-user ProgIDs exist for common archive formats if 7-Zip is installed
         $sevenZipExe = Join-Path $env:ProgramFiles '7-Zip\7zFM.exe'
         $archiveExts = @('zip', '7z', 'rar', 'tar', 'gz', 'bz2', 'xz')
         if (Test-Path -Path $sevenZipExe) {
@@ -439,19 +465,26 @@ function Set-PersonalizationSettings {
 
         # Detect installed ProgIDs dynamically (falling back to standard defaults)
         $braveProgId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        if (-not $braveProgId) {
+            $braveProgId = (Get-ItemProperty -Path 'HKCU:\Software\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        }
         if (-not $braveProgId) { $braveProgId = 'BraveHTML' }
 
         $okularProgId = $null
-        $regApps = Get-ItemProperty -Path 'HKLM:\SOFTWARE\RegisteredApplications' -ErrorAction SilentlyContinue
-        if ($regApps) {
-            $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
-            if ($okularCapPath) {
-                $okularProgId = (Get-ItemProperty -Path "HKLM:\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+        foreach ($hive in @('HKLM:\SOFTWARE', 'HKCU:\Software')) {
+            $regApps = Get-ItemProperty -Path "$hive\RegisteredApplications" -ErrorAction SilentlyContinue
+            if ($regApps) {
+                $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
+                if ($okularCapPath) {
+                    $rootHive = if ($hive.StartsWith('HKLM:')) { 'HKLM:' } else { 'HKCU:' }
+                    $okularProgId = (Get-ItemProperty -Path "$rootHive\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+                    if ($okularProgId) { break }
+                }
             }
         }
         if (-not $okularProgId) { $okularProgId = 'okular_pdf' }
 
-        $assocDir  = Join-Path $env:ProgramData 'Win11Config'
+        $assocDir  = if ($isAdmin) { Join-Path $env:ProgramData 'Win11Config' } else { Join-Path $env:LOCALAPPDATA 'Win11Config' }
         $assocFile = Join-Path $assocDir 'DefaultAppAssociations.xml'
 
         $assocLines = [System.Collections.Generic.List[string]]@(
@@ -468,29 +501,29 @@ function Set-PersonalizationSettings {
         }
         $assocLines.Add('</DefaultAssociations>')
 
-        if ($PSCmdlet.ShouldProcess($assocFile, 'Write and import DefaultAppAssociations.xml via DISM')) {
+        if ($PSCmdlet.ShouldProcess($assocFile, 'Write DefaultAppAssociations.xml')) {
             if (-not (Test-Path -Path $assocDir)) {
                 New-Item -Path $assocDir -ItemType Directory -Force | Out-Null
             }
             Set-Content -Path $assocFile -Value ($assocLines -join "`r`n") -Encoding UTF8
 
-            & dism.exe /Online /Import-DefaultAppAssociations:"$assocFile" | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                Write-Warning "DISM failed to import DefaultAppAssociations.xml (exit code: $LASTEXITCODE)."
+            if ($isAdmin) {
+                & dism.exe /Online /Import-DefaultAppAssociations:"$assocFile" | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "DISM failed to import DefaultAppAssociations.xml (exit code: $LASTEXITCODE)."
+                }
+            } else {
+                Write-Host 'Skipping DISM default app import (requires Administrator). Set Brave/Okular/7-Zip defaults in Settings -> Apps -> Default apps if needed.' -ForegroundColor DarkGray
             }
         }
-
-        # Point Windows DefaultAssociationsConfiguration policy to the XML
-        Set-RegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name 'DefaultAssociationsConfiguration' -Value $assocFile -Type String
     } catch {
         Write-Warning "Failed to configure default app associations: $($_.Exception.Message)"
     }
 
-    # --- Microsoft.WindowsTerminal ---
+    # --- Microsoft Windows Terminal ---
     Write-Host 'Setting Windows Terminal default profile to PowerShell 7...'
     $wtSettingsDir   = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
     $wtSettingsFile  = Join-Path $wtSettingsDir 'settings.json'
-    # Deterministic GUID generated by Windows Terminal for PowerShell 7 (Windows.Terminal.PowershellCore)
     $pwshProfileGuid = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
 
     if ($PSCmdlet.ShouldProcess($wtSettingsFile, "Set defaultProfile to PowerShell 7 ($pwshProfileGuid)")) {
@@ -535,14 +568,17 @@ function Set-PersonalizationSettings {
         Write-Host "Open-Shell settings file not found at '$openShellXml'. Skipping." -ForegroundColor DarkGray
     }
 
-    # 13. Delete all desktop shortcuts (.lnk and .url) from both User Desktop and Public Desktop
+    # 14. Delete desktop shortcuts (.lnk and .url) from current user's Desktop (and Public Desktop if running elevated)
     Write-Host 'Removing desktop shortcuts...'
-    $desktopDirs = @(
-        [Environment]::GetFolderPath('Desktop')
-        [Environment]::GetFolderPath('CommonDesktopDirectory')
-    ) | Where-Object { $_ -and (Test-Path -Path $_ -ErrorAction SilentlyContinue) } | Select-Object -Unique
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator
+    )
+    $desktopDirs = [System.Collections.Generic.List[string]]@([Environment]::GetFolderPath('Desktop'))
+    if ($isAdmin) {
+        $desktopDirs.Add([Environment]::GetFolderPath('CommonDesktopDirectory'))
+    }
 
-    foreach ($dir in $desktopDirs) {
+    foreach ($dir in ($desktopDirs | Where-Object { $_ -and (Test-Path -Path $_ -ErrorAction SilentlyContinue) } | Select-Object -Unique)) {
         $shortcuts = Get-ChildItem -Path $dir -File -Force -ErrorAction SilentlyContinue |
             Where-Object { $_.Extension -in @('.lnk', '.url') }
 
@@ -553,7 +589,7 @@ function Set-PersonalizationSettings {
         }
     }
 
-    # 14. Restart Windows Explorer so taskbar, pins, colors, Folder Options, time format, and context menu changes take effect immediately
+    # 15. Restart Windows Explorer so taskbar, pins, colors, Folder Options, time format, and context menu changes take effect immediately
     if ($PSCmdlet.ShouldProcess('explorer', 'Restart Windows Explorer to apply personalization changes')) {
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue

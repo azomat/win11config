@@ -1,6 +1,7 @@
 @echo off
 setlocal
 
+:: Stage 1 (One-Time, Run by sysman): System Bootstrap in Windows PowerShell 5.1
 :: Self-elevate via UAC if not already running as Administrator
 net session >nul 2>&1
 if %errorlevel% neq 0 (
@@ -16,9 +17,5 @@ if %errorlevel% neq 0 (
 :: Ensure working directory is the repository folder (UAC elevation defaults to System32)
 cd /d "%~dp0"
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Invoke-Win11Bootstrap.ps1" %*
-set "EXIT_CODE=%errorlevel%"
-
-echo.
-pause
-exit /b %EXIT_CODE%
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Invoke-Win11SystemBootstrap.ps1" %*
+exit /b %errorlevel%
