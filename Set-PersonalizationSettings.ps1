@@ -344,9 +344,9 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $powerToysExe = @(
         (Join-Path $env:LOCALAPPDATA 'PowerToys\PowerToys.exe')
         (Join-Path $env:ProgramFiles 'PowerToys\PowerToys.exe')
-    ) | Where-Object { Test-Path -Path $_ } | Select-Object -First 1
+    ) | Where-Object { Test-Path -Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
 
-    if ($powerToysExe -or (Test-Path -Path (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys'))) {
+    if ($powerToysExe -or (Test-Path -Path (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys') -ErrorAction SilentlyContinue)) {
         Write-Host 'Customizing Microsoft.PowerToys...'
 
         Set-RegistryValue -Path 'HKCU:\Software\Sysinternals'        -Name 'EulaAccepted' -Value 1 -Type DWord
@@ -463,10 +463,20 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
             }
         }
 
-        # Detect installed ProgIDs dynamically (falling back to standard defaults)
-        $braveProgId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
-        if (-not $braveProgId) {
-            $braveProgId = (Get-ItemProperty -Path 'HKCU:\Software\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        # Detect installed ProgIDs dynamically using StrictMode-safe lookups (falling back to standard defaults)
+        $braveProgId = $null
+        foreach ($clientsRoot in @('HKLM:\SOFTWARE\Clients\StartMenuInternet', 'HKCU:\Software\Clients\StartMenuInternet')) {
+            if (-not (Test-Path -Path $clientsRoot -ErrorAction SilentlyContinue)) { continue }
+            $braveKeys = Get-ChildItem -Path $clientsRoot -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like '*Brave*' }
+            foreach ($key in $braveKeys) {
+                $urlAssocPath = Join-Path $key.PSPath 'Capabilities\URLAssociations'
+                $candidate    = Get-ItemPropertyValue -Path $urlAssocPath -Name 'https' -ErrorAction SilentlyContinue
+                if ($candidate) {
+                    $braveProgId = $candidate
+                    break
+                }
+            }
+            if ($braveProgId) { break }
         }
         if (-not $braveProgId) { $braveProgId = 'BraveHTML' }
 
@@ -474,10 +484,10 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         foreach ($hive in @('HKLM:\SOFTWARE', 'HKCU:\Software')) {
             $regApps = Get-ItemProperty -Path "$hive\RegisteredApplications" -ErrorAction SilentlyContinue
             if ($regApps) {
-                $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
-                if ($okularCapPath) {
-                    $rootHive = if ($hive.StartsWith('HKLM:')) { 'HKLM:' } else { 'HKCU:' }
-                    $okularProgId = (Get-ItemProperty -Path "$rootHive\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+                $okularProp = $regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1
+                if ($okularProp -and $okularProp.Value) {
+                    $rootHive     = if ($hive.StartsWith('HKLM:')) { 'HKLM:' } else { 'HKCU:' }
+                    $okularProgId = Get-ItemPropertyValue -Path "$rootHive\$($okularProp.Value)\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue
                     if ($okularProgId) { break }
                 }
             }
@@ -594,6 +604,13 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
         Start-Process 'explorer.exe'
+        Start-Sleep -Seconds 2
+    }
+
+    # 16. Remind user to confirm default apps for their profile and open Default Apps settings
+    Write-Host "`nReminder: Please confirm your default apps in Windows Settings (Brave for web browsing, Okular for .pdf, and 7-Zip for .zip/archives)." -ForegroundColor Yellow
+    if ($PSCmdlet.ShouldProcess('ms-settings:defaultapps', 'Open Windows Default Apps settings')) {
+        Start-Process 'ms-settings:defaultapps'
     }
 
     Write-Host 'Personalization settings module complete.' -ForegroundColor Green
