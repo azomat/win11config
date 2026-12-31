@@ -370,12 +370,18 @@ function Set-PersonalizationSettings {
                 $settings['enabled'][$mod] = $false
             }
 
-            # Enable only the requested utilities
+            # Enable only the requested utilities and configure PowerToys to run at startup
             foreach ($mod in $enabledModules) {
                 $settings['enabled'][$mod] = $true
             }
+            $settings['startup'] = $true
 
             $settings | ConvertTo-Json -Depth 10 | Set-Content -Path $ptSettingsFile -Encoding UTF8
+        }
+
+        # Register PowerToys in Current User Run key so it launches at Windows logon
+        if ($powerToysExe) {
+            Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'PowerToys' -Value "`"$powerToysExe`"" -Type String
         }
 
         # Set PowerToys taskbar tray icon to always show (IsPromoted = 1)
