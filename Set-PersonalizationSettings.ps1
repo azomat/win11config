@@ -12,11 +12,36 @@ function Set-PersonalizationSettings {
     $explorerAdvPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
     $desktopPath     = 'HKCU:\Control Panel\Desktop'
 
-    # 1. Set current user's TEMP and TMP environment variables to C:\temp
+    # 1. Set current user's TEMP and TMP environment variables to C:\temp and clean up previous user temp folder
     Write-Host "Setting User TEMP/TMP environment variables to $TempDirectory..."
+    $previousTempDirs = @(
+        [System.Environment]::GetEnvironmentVariable('TEMP', 'User')
+        [System.Environment]::GetEnvironmentVariable('TMP', 'User')
+        (Join-Path $env:LOCALAPPDATA 'Temp')
+    ) | Where-Object { $_ } | ForEach-Object {
+        [System.Environment]::ExpandEnvironmentVariables($_).TrimEnd('\')
+    } | Select-Object -Unique
+
     foreach ($varName in @('TEMP', 'TMP')) {
         if ($PSCmdlet.ShouldProcess("User\$varName", "Set environment variable to '$TempDirectory'")) {
             [System.Environment]::SetEnvironmentVariable($varName, $TempDirectory, 'User')
+            [System.Environment]::SetEnvironmentVariable($varName, $TempDirectory, 'Process')
+        }
+    }
+
+    $normalizedTarget = $TempDirectory.TrimEnd('\')
+    $userProfileRoot  = $env:USERPROFILE.TrimEnd('\') + '\'
+    foreach ($oldTempDir in $previousTempDirs) {
+        # Safety guard: only remove folders inside the current user's profile and never the new target folder
+        if ($oldTempDir -ieq $normalizedTarget) { continue }
+        if (-not $oldTempDir.StartsWith($userProfileRoot, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not (Test-Path -Path $oldTempDir -PathType Container -ErrorAction SilentlyContinue)) { continue }
+
+        if ($PSCmdlet.ShouldProcess($oldTempDir, 'Delete previous user temp folder')) {
+            Write-Host "Cleaning up previous user temp folder: $oldTempDir..."
+            Get-ChildItem -Path $oldTempDir -Force -ErrorAction SilentlyContinue |
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $oldTempDir -Force -ErrorAction SilentlyContinue
         }
     }
 
