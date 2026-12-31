@@ -1,32 +1,25 @@
 function Install-WingetApps {
     [CmdletBinding(SupportsShouldProcess)]
     param(
-        # Replace or edit these entries with your preferred apps (find IDs via: winget search "<name>")
-        # Each entry can be a plain Winget ID string or a hashtable: @{ Id = '...'; Custom = '...'; ExtraArgs = @(...) }
-        [object[]]$AppIds = @(
-            @{ Id = 'Open-Shell.Open-Shell-Menu'; Custom = 'ADDLOCAL=StartMenu' }
-            "Microsoft.WindowsTerminal"
-            "JanDeDobbeleer.OhMyPosh"
-            "Microsoft.PowerToys"
-            "7zip.7zip"
-            "Notepad++.Notepad++"
-            "Brave.Brave"
-            "KDE.Okular"
-            "dotPDN.PaintDotNet"
-            "JGraph.Draw"
-            "Inkscape.Inkscape"
-            "VideoLAN.VLC"
-            "Doist.Todoist"
-            "OpenWhisperSystems.Signal"
-            "Telegram.TelegramDesktop"
-            "Git.Git"
-            "Microsoft.VisualStudioCode"
-        )
+        [string]$ConfigPath = (Join-Path ($PSScriptRoot ? $PSScriptRoot : $PWD.Path) 'settings\winget-apps.json')
     )
 
     Write-Section 'Installing Preferred Applications via Winget'
 
-    # 1. Verify Winget is available (and try registering App Installer if missing on a brand-new PC)
+    # 1. Verify and load the Winget apps JSON config
+    if (-not (Test-Path -Path $ConfigPath -PathType Leaf)) {
+        Write-Warning "Winget apps config file not found at '$ConfigPath'. Skipping application installation."
+        return
+    }
+
+    Write-Host "Loading application list from: $ConfigPath"
+    $apps = @(Get-Content -Path $ConfigPath -Raw | ConvertFrom-Json -AsHashtable)
+    if ($apps.Count -eq 0) {
+        Write-Host 'No applications listed in config file. Skipping.' -ForegroundColor DarkGray
+        return
+    }
+
+    # 2. Verify Winget is available (and try registering App Installer if missing on a brand-new PC)
     if (-not (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) {
         if ($PSCmdlet.ShouldProcess('Microsoft.DesktopAppInstaller', 'Register App Installer (Winget)')) {
             Write-Host 'Winget not found in PATH. Attempting to register App Installer...'
@@ -39,16 +32,16 @@ function Install-WingetApps {
         }
     }
 
-    # 2. Refresh Winget sources so a fresh install has an up-to-date package catalog
+    # 3. Refresh Winget sources so a fresh install has an up-to-date package catalog
     if ($PSCmdlet.ShouldProcess('Winget catalog', 'Update package sources')) {
         Write-Host 'Updating Winget sources...'
         & winget source update --disable-interactivity | Out-Null
     }
 
-    # 3. Check and install each package
+    # 4. Check and install each package
     $failedApps = [System.Collections.Generic.List[string]]::new()
 
-    foreach ($entry in $AppIds) {
+    foreach ($entry in $apps) {
         if ($entry -is [hashtable]) {
             $id        = $entry['Id']
             $custom    = $entry['Custom']
@@ -57,6 +50,10 @@ function Install-WingetApps {
             $id        = [string]$entry
             $custom    = $null
             $extraArgs = $null
+        }
+
+        if ([string]::IsNullOrWhiteSpace($id)) {
+            continue
         }
 
         # Skip if already installed (keeps the script idempotent on re-runs)
@@ -80,7 +77,7 @@ function Install-WingetApps {
 
             if ($custom) {
                 $wingetArgs.Add('--custom')
-                $wingetArgs.Add($custom)
+                $wingetArgs.Add([string]$custom)
             }
             if ($extraArgs) {
                 foreach ($arg in @($extraArgs)) {
