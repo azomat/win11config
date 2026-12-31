@@ -96,8 +96,38 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaveTimeOut'   -Value '600'                              -Type String
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaverIsSecure' -Value '1'                                -Type String
 
-    # 7. Lock screen per-user settings: disable Spotlight, tips, and lock screen widgets
-    Write-Host 'Disabling lock screen Spotlight, tips, and per-user lock screen widgets...'
+    # 7. Lock screen per-user settings: Metal blue background, disable Spotlight/tips, and remove lock screen widgets
+    Write-Host 'Setting per-user lock screen background to Metal blue and disabling lock screen widgets...'
+    $lockScreenDir   = Join-Path $env:LOCALAPPDATA 'Win11Config'
+    $lockScreenFile  = Join-Path $lockScreenDir 'MetalBlue.png'
+    # 16x16 solid Metal blue (#515C6B / RGB 81 92 107) PNG
+    $metalBlueBase64 = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAdSURBVDhPYwiMyf5PCWZAFyAVjxowasCoAYPFAADvIxcfgu+uDAAAAABJRU5ErkJggg=='
+
+    if ($PSCmdlet.ShouldProcess($lockScreenFile, 'Write solid Metal blue PNG and apply to current user lock screen')) {
+        if (-not (Test-Path -Path $lockScreenDir)) {
+            New-Item -Path $lockScreenDir -ItemType Directory -Force | Out-Null
+        }
+        [System.IO.File]::WriteAllBytes($lockScreenFile, [Convert]::FromBase64String($metalBlueBase64))
+
+        # Apply per-user lock screen image via Windows Runtime LockScreen API (no admin required)
+        $escapedPath = $lockScreenFile.Replace("'", "''")
+        $winRtScript = @"
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null
+[Windows.System.UserProfile.LockScreen,Windows.System.UserProfile,ContentType=WindowsRuntime] | Out-Null
+`$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { `$_.Name -eq 'AsTask' -and `$_.GetParameters().Count -eq 1 -and `$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation``1' })[0]
+`$asTaskAction  = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { `$_.Name -eq 'AsTask' -and `$_.GetParameters().Count -eq 1 -and `$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
+`$fileTask = `$asTaskGeneric.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke(`$null, @([Windows.Storage.StorageFile]::GetFileFromPathAsync('$escapedPath')))
+`$fileTask.Wait()
+`$setTask = `$asTaskAction.Invoke(`$null, @([Windows.System.UserProfile.LockScreen]::SetImageFileAsync(`$fileTask.Result)))
+`$setTask.Wait()
+"@
+        & powershell.exe -NoProfile -NonInteractive -Command $winRtScript
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Failed to apply per-user lock screen image via WinRT (exit code: $LASTEXITCODE)."
+        }
+    }
+
     $cdmPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
     Set-RegistryValue -Path $cdmPath -Name 'RotatingLockScreenEnabled'        -Value 0 -Type DWord
     Set-RegistryValue -Path $cdmPath -Name 'RotatingLockScreenOverlayEnabled' -Value 0 -Type DWord
@@ -237,8 +267,24 @@ function Set-PersonalizationSettings {
 
     # 13. Per-App User Customizations
 
-    # --- Microsoft Edge (Vertical Tabs in user profile Preferences) ---
-    Write-Host 'Enabling Vertical Tabs in Microsoft Edge user profile...'
+    # --- Microsoft Edge (per-user policies under HKCU + Vertical Tabs in user profile Preferences) ---
+    Write-Host 'Configuring Microsoft Edge per-user policies (skip FRE, no import/personalization/telemetry, disable sync, restore tabs, vertical tabs)...'
+    $edgePolicyPath = 'HKCU:\SOFTWARE\Policies\Microsoft\Edge'
+    Set-RegistryValue -Path $edgePolicyPath -Name 'HideFirstRunExperience'                        -Value 1 -Type DWord  # Skip first-run setup wizard
+    Set-RegistryValue -Path $edgePolicyPath -Name 'AutoImportAtFirstRun'                          -Value 4 -Type DWord  # 4 = AutoImportDisabled (bring over no data)
+    Set-RegistryValue -Path $edgePolicyPath -Name 'ImportOnEachLaunch'                            -Value 0 -Type DWord  # Do not import browser data on launch
+    Set-RegistryValue -Path $edgePolicyPath -Name 'PersonalizationReportingEnabled'               -Value 0 -Type DWord  # Disable ad/search/news personalization
+    Set-RegistryValue -Path $edgePolicyPath -Name 'DiagnosticData'                                -Value 0 -Type DWord  # 0 = Off (no diagnostic data sharing)
+    Set-RegistryValue -Path $edgePolicyPath -Name 'MetricsReportingEnabled'                       -Value 0 -Type DWord  # Disable usage/crash metrics reporting
+    Set-RegistryValue -Path $edgePolicyPath -Name 'SendSiteInfoToImproveServices'                 -Value 0 -Type DWord  # Do not share visited URLs with Microsoft
+    Set-RegistryValue -Path $edgePolicyPath -Name 'SpotlightExperiencesAndRecommendationsEnabled' -Value 0 -Type DWord  # Disable Edge recommendations/personalization
+    Set-RegistryValue -Path $edgePolicyPath -Name 'PromotionalTabsEnabled'                        -Value 0 -Type DWord  # Disable welcome/promotional tabs
+    Set-RegistryValue -Path $edgePolicyPath -Name 'NewTabPageContentEnabled'                      -Value 0 -Type DWord  # Disable personalized MSN feed on New Tab Page
+    Set-RegistryValue -Path $edgePolicyPath -Name 'UserFeedbackAllowed'                           -Value 0 -Type DWord  # Disable feedback prompts
+    Set-RegistryValue -Path $edgePolicyPath -Name 'SyncDisabled'                                  -Value 1 -Type DWord  # Disable all Edge profile sync options
+    Set-RegistryValue -Path $edgePolicyPath -Name 'RestoreOnStartup'                              -Value 1 -Type DWord  # 1 = Restore tabs from previous session
+    Set-RegistryValue -Path $edgePolicyPath -Name 'VerticalTabsAllowed'                           -Value 1 -Type DWord  # Ensure Vertical Tabs are allowed
+
     $edgeProfileDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default'
     $edgePrefsFile  = Join-Path $edgeProfileDir 'Preferences'
     if ($PSCmdlet.ShouldProcess($edgePrefsFile, 'Enable Vertical Tabs in Microsoft Edge Preferences')) {
@@ -370,19 +416,83 @@ function Set-PersonalizationSettings {
         }
     }
 
-    # --- 7-Zip per-user ProgIDs (ensures 7-Zip.<ext> resolves cleanly for this user) ---
-    $sevenZipExe = Join-Path $env:ProgramFiles '7-Zip\7zFM.exe'
-    $archiveExts = @('zip', '7z', 'rar', 'tar', 'gz', 'bz2', 'xz')
-    if (Test-Path -Path $sevenZipExe) {
-        foreach ($ext in $archiveExts) {
-            $hklmProgId = "HKLM:\SOFTWARE\Classes\7-Zip.$ext\shell\open\command"
-            $hkcuProgId = "HKCU:\Software\Classes\7-Zip.$ext"
-            if (-not (Test-Path -Path $hklmProgId) -and -not (Test-Path -Path "$hkcuProgId\shell\open\command")) {
-                Set-RegistryValue -Path $hkcuProgId                      -Name '(Default)' -Value "$($ext.ToUpper()) Archive" -Type String
-                Set-RegistryValue -Path "$hkcuProgId\DefaultIcon"        -Name '(Default)' -Value "`"$sevenZipExe`",0"          -Type String
-                Set-RegistryValue -Path "$hkcuProgId\shell\open\command" -Name '(Default)' -Value "`"$sevenZipExe`" `"%1`""     -Type String
+    # --- Default App Associations (Brave, Okular, 7-Zip) ---
+    Write-Host 'Configuring default app associations (Brave, Okular, 7-Zip)...'
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator
+    )
+
+    try {
+        # Ensure 7-Zip per-user ProgIDs exist for common archive formats if 7-Zip is installed
+        $sevenZipExe = Join-Path $env:ProgramFiles '7-Zip\7zFM.exe'
+        $archiveExts = @('zip', '7z', 'rar', 'tar', 'gz', 'bz2', 'xz')
+        if (Test-Path -Path $sevenZipExe) {
+            foreach ($ext in $archiveExts) {
+                $hklmProgId = "HKLM:\SOFTWARE\Classes\7-Zip.$ext\shell\open\command"
+                $hkcuProgId = "HKCU:\Software\Classes\7-Zip.$ext"
+                if (-not (Test-Path -Path $hklmProgId) -and -not (Test-Path -Path "$hkcuProgId\shell\open\command")) {
+                    Set-RegistryValue -Path $hkcuProgId                      -Name '(Default)' -Value "$($ext.ToUpper()) Archive" -Type String
+                    Set-RegistryValue -Path "$hkcuProgId\DefaultIcon"        -Name '(Default)' -Value "`"$sevenZipExe`",0"          -Type String
+                    Set-RegistryValue -Path "$hkcuProgId\shell\open\command" -Name '(Default)' -Value "`"$sevenZipExe`" `"%1`""     -Type String
+                }
             }
         }
+
+        # Detect installed ProgIDs dynamically (falling back to standard defaults)
+        $braveProgId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        if (-not $braveProgId) {
+            $braveProgId = (Get-ItemProperty -Path 'HKCU:\Software\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        }
+        if (-not $braveProgId) { $braveProgId = 'BraveHTML' }
+
+        $okularProgId = $null
+        foreach ($hive in @('HKLM:\SOFTWARE', 'HKCU:\Software')) {
+            $regApps = Get-ItemProperty -Path "$hive\RegisteredApplications" -ErrorAction SilentlyContinue
+            if ($regApps) {
+                $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
+                if ($okularCapPath) {
+                    $rootHive = if ($hive.StartsWith('HKLM:')) { 'HKLM:' } else { 'HKCU:' }
+                    $okularProgId = (Get-ItemProperty -Path "$rootHive\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+                    if ($okularProgId) { break }
+                }
+            }
+        }
+        if (-not $okularProgId) { $okularProgId = 'okular_pdf' }
+
+        $assocDir  = if ($isAdmin) { Join-Path $env:ProgramData 'Win11Config' } else { Join-Path $env:LOCALAPPDATA 'Win11Config' }
+        $assocFile = Join-Path $assocDir 'DefaultAppAssociations.xml'
+
+        $assocLines = [System.Collections.Generic.List[string]]@(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<DefaultAssociations>'
+            "  <Association Identifier=`"http`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`"https`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".htm`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".html`" ProgId=`"$braveProgId`" ApplicationName=`"Brave`" />"
+            "  <Association Identifier=`".pdf`" ProgId=`"$okularProgId`" ApplicationName=`"Okular`" />"
+        )
+        foreach ($ext in $archiveExts) {
+            $assocLines.Add("  <Association Identifier=`".$ext`" ProgId=`"7-Zip.$ext`" ApplicationName=`"7-Zip File Manager`" />")
+        }
+        $assocLines.Add('</DefaultAssociations>')
+
+        if ($PSCmdlet.ShouldProcess($assocFile, 'Write DefaultAppAssociations.xml')) {
+            if (-not (Test-Path -Path $assocDir)) {
+                New-Item -Path $assocDir -ItemType Directory -Force | Out-Null
+            }
+            Set-Content -Path $assocFile -Value ($assocLines -join "`r`n") -Encoding UTF8
+
+            if ($isAdmin) {
+                & dism.exe /Online /Import-DefaultAppAssociations:"$assocFile" | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "DISM failed to import DefaultAppAssociations.xml (exit code: $LASTEXITCODE)."
+                }
+            } else {
+                Write-Host 'Skipping DISM default app import (requires Administrator). Set Brave/Okular/7-Zip defaults in Settings -> Apps -> Default apps if needed.' -ForegroundColor DarkGray
+            }
+        }
+    } catch {
+        Write-Warning "Failed to configure default app associations: $($_.Exception.Message)"
     }
 
     # --- Microsoft Windows Terminal ---

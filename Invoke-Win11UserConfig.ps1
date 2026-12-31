@@ -1,19 +1,20 @@
 #Requires -Version 7.0
+#Requires -RunAsAdministrator
 
 <#
 .SYNOPSIS
-    Stage 3 (Per-User): Applies per-user Windows 11 settings and app customizations.
+    Stage 3 (Per-User, Elevated): Applies per-user Windows 11 configuration, apps, and personalization.
 .DESCRIPTION
-    Runs in PowerShell 7 for each user account (starting with sysman, then each new
-    Microsoft or work user). Does NOT require Administrator privileges because all
-    machine-wide settings are applied in Stage 1 and Stage 2.
-      - Per-user privacy, Copilot button, Start/Search suggestions, and Content Delivery settings
-      - Per-user OneDrive shell folder redirection and sidebar/startup cleanup
+    Runs in PowerShell 7 as Administrator for each user account (starting with sysman,
+    then each new Microsoft or work user):
+      - Privacy, telemetry, Copilot, Start/Search suggestions, and Content Delivery settings
+      - OneDrive backup migration, uninstall, policies, and shell folder cleanup
+      - Built-in bloatware removal & DISM deprovisioning
       - Winget application installations (letting Winget pick the default scope; skips already-installed machine apps)
-      - Per-user TEMP/TMP, theme/colors/accent, Metal blue wallpaper, taskbar alignment & pins,
-        screensaver, lock screen preferences, classic context menu, Dynamic Lighting,
-        File Explorer & Control Panel view, 24-hour time format, Edge Vertical Tabs,
-        PowerToys, 7-Zip HKCU ProgIDs, Windows Terminal, Open-Shell, and User Desktop cleanup
+      - Per-user TEMP/TMP, theme/colors/accent, Metal blue wallpaper & lock screen, taskbar alignment & pins,
+        screensaver, classic context menu, Dynamic Lighting, File Explorer & Control Panel view,
+        24-hour time format, Edge policies & Vertical Tabs, PowerToys, default app associations,
+        Windows Terminal, Open-Shell, and Desktop shortcut cleanup
 #>
 
 [CmdletBinding(SupportsShouldProcess)]
@@ -59,6 +60,7 @@ function Set-RegistryValue {
 
 . (Join-Path $scriptRoot 'Set-PrivacyDefaults.ps1')
 . (Join-Path $scriptRoot 'Remove-OneDrive.ps1')
+. (Join-Path $scriptRoot 'Remove-WindowsBloatware.ps1')
 . (Join-Path $scriptRoot 'Install-WingetApps.ps1')
 . (Join-Path $scriptRoot 'Set-PersonalizationSettings.ps1')
 
@@ -67,8 +69,9 @@ function Set-RegistryValue {
 #region Execution Plan
 
 $modules = @(
-    @{ Name = 'UserPrivacy';     Action = { Set-PrivacyDefaults -Scope User } }
-    @{ Name = 'UserOneDrive';    Action = { Remove-OneDrive -Scope User } }
+    @{ Name = 'Privacy';         Action = { Set-PrivacyDefaults } }
+    @{ Name = 'OneDrive';        Action = { Remove-OneDrive } }
+    @{ Name = 'Bloatware';       Action = { Remove-WindowsBloatware } }
     @{ Name = 'WingetApps';      Action = { Install-WingetApps } }
     @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
 )

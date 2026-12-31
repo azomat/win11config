@@ -7,10 +7,7 @@
 .DESCRIPTION
     Runs in PowerShell 7 as Administrator after the Stage 1 reboot:
       - Power settings (Balanced plan, Best Performance overlay, timeouts, Energy Saver, Power button)
-      - Machine-wide privacy & telemetry policies and services
-      - Machine-wide OneDrive uninstall, policies, and Default User hive cleanup
-      - Built-in bloatware removal & DISM deprovisioning
-      - Machine-wide defaults (Widgets policies, Lock screen Metal blue, Time zone, Edge policies, DISM default apps, Public Desktop cleanup)
+      - Machine-wide defaults (Widgets policies, Time zone, Public Desktop cleanup)
       - Re-enables the UCPD driver
 #>
 
@@ -57,9 +54,6 @@ function Set-RegistryValue {
 #region Modules
 
 . (Join-Path $scriptRoot 'Set-PowerSettings.ps1')
-. (Join-Path $scriptRoot 'Set-PrivacyDefaults.ps1')
-. (Join-Path $scriptRoot 'Remove-OneDrive.ps1')
-. (Join-Path $scriptRoot 'Remove-WindowsBloatware.ps1')
 . (Join-Path $scriptRoot 'Set-SystemDefaults.ps1')
 
 #endregion
@@ -68,9 +62,6 @@ function Set-RegistryValue {
 
 $modules = @(
     @{ Name = 'Power';          Action = { Set-PowerSettings } }
-    @{ Name = 'SystemPrivacy';  Action = { Set-PrivacyDefaults -Scope Machine } }
-    @{ Name = 'SystemOneDrive'; Action = { Remove-OneDrive -Scope Machine } }
-    @{ Name = 'Bloatware';      Action = { Remove-WindowsBloatware } }
     @{ Name = 'SystemDefaults'; Action = { Set-SystemDefaults } }
 )
 
