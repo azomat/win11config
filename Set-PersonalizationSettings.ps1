@@ -608,30 +608,31 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         $wtSettings | ConvertTo-Json -Depth 10 | Set-Content -Path $wtSettingsFile -Encoding UTF8
     }
 
-    # --- Oh My Posh (PowerShell 7 profile for Windows Terminal, VS Code, and all PowerShell hosts) ---
-    Write-Host 'Configuring Oh My Posh in PowerShell profile...'
-    # Use CurrentUserAllHosts (Documents\PowerShell\profile.ps1) so Oh My Posh loads in Windows Terminal, VS Code, and all PS7 hosts
-    $psProfilePath = if ($PROFILE -and $PROFILE.PSObject.Properties['CurrentUserAllHosts'] -and $PROFILE.CurrentUserAllHosts) {
-        $PROFILE.CurrentUserAllHosts
-    } elseif ($PROFILE) {
-        [string]$PROFILE
-    } else {
-        Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\profile.ps1'
-    }
+    # --- Oh My Posh (PowerShell 7 current user profile: $PROFILE) ---
     $ompProfileLines = @(
         '$env:VIRTUAL_ENV_DISABLE_PROMPT = 1'
         'oh-my-posh init pwsh --config "negligible" | Invoke-Expression'
     )
 
-    if ($PSCmdlet.ShouldProcess($psProfilePath, 'Ensure PowerShell profile exists and add Oh My Posh initialization')) {
-        if (-not (Test-Path -Path $psProfilePath -PathType Leaf)) {
-            New-Item -Path $psProfilePath -Type File -Force | Out-Null
-        }
+    # Target $PROFILE (Microsoft.PowerShell_profile.ps1) and also the local Documents\PowerShell\Microsoft.PowerShell_profile.ps1
+    # in case Remove-OneDrive redirected Documents earlier in the same PowerShell session
+    $localPsProfile = Join-Path $env:USERPROFILE 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1'
+    $profileTargets = @([string]$PROFILE, $localPsProfile) |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+        Select-Object -Unique
 
-        $existingProfile = Get-Content -Path $psProfilePath -Raw -ErrorAction SilentlyContinue
-        foreach ($line in $ompProfileLines) {
-            if (-not $existingProfile -or ($existingProfile -notmatch [regex]::Escape($line))) {
-                Add-Content -Path $psProfilePath -Value $line -Encoding UTF8
+    foreach ($psProfilePath in $profileTargets) {
+        Write-Host "Configuring Oh My Posh in PowerShell profile: $psProfilePath"
+        if ($PSCmdlet.ShouldProcess($psProfilePath, 'Ensure PowerShell profile exists and add Oh My Posh initialization')) {
+            if (-not (Test-Path -Path $psProfilePath -PathType Leaf)) {
+                New-Item -Path $psProfilePath -Type File -Force | Out-Null
+            }
+
+            $existingProfile = Get-Content -Path $psProfilePath -Raw -ErrorAction SilentlyContinue
+            foreach ($line in $ompProfileLines) {
+                if (-not $existingProfile -or ($existingProfile -notmatch [regex]::Escape($line))) {
+                    Add-Content -Path $psProfilePath -Value $line -Encoding UTF8
+                }
             }
         }
     }
