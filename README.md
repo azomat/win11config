@@ -81,19 +81,24 @@ You can download a zip file with all the scripts on a new Windows system by goin
 curl -L -o "win11config.zip" "https://github.com/azomat/win11config/archive/refs/heads/develop.zip"
 ```
 
-Then extract the zip file to a folder of your choice and run the two main .bat files in turn:
-1. Run-Win11Bootstrap.bat
+Then extract the zip file to a folder of your choice and run the three main .bat files in turn:
+
+1. Run-Win11SystemBootstrap.bat (Note that this file forces a restart as soon as it completes)
+2. Run-Win11SystemSetup.bat
+3. Run-Win11UserConfig.bat (Note that the user will be prompted about app installations; this is the only part of the process that requires user interaction, and it is blocking.)
 
 ### Execution Policy
 
-If you do not use the .bat files but instead decide to directly run the PowerShell scripts, you may need to change the execution policy to allow the script to run. You can do this by opening Windows PowerShell 5.1 as an administrator and running the following command:
+If you do not use the .bat files but instead decide to directly run the PowerShell scripts, you will need to change the PowerShell execution policies to allow the scripts to run.
+
+For Invoke-SystemBootstrap.ps1, which requires Windows PowerShell 5.1, you can do this by opening Windows PowerShell 5.1 as an administrator and running the following command:
 
 ```powershell
-Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope LocalMachine -Force
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope LocalMachine -Force
 ```
 
-Then after you run the bootstrap script that installs PowerShell 7, you can run the following in PowerShell 7 (winget installed PowerShell 7 does not allow scope LocalMachine):
+For Invoke-Win11SystemSetup.ps1 and Invoke-Win11UserConfig.ps1, which require PowerShell 7, you can do this by opening PowerShell 7 as an administrator and running the following command (winget-installed PowerShell 7 does not allow scope LocalMachine, which is why CurrentUser is used instead):
 
 ```powershell
-Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope CurrentUser -Force
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
 ```
