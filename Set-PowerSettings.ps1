@@ -72,7 +72,17 @@ function Set-PowerSettings {
     & $invokePowerCfg -Target 'Power Button Action (DC)' -Action 'Set PBUTTONACTION to Shut down (3)' `
         -Arguments @('/setdcvalueindex', 'SCHEME_CURRENT', 'SUB_BUTTONS', 'PBUTTONACTION', '3')
 
-    # 7. Re-apply the active power scheme so all index changes take effect immediately
+    # 7. Disable Hibernation / Fast Startup on desktop systems (no battery detected) to reclaim SSD space
+    $hasBattery = [bool](Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
+    if (-not $hasBattery) {
+        Write-Host 'No battery detected (desktop system). Disabling Hibernation / Fast Startup...'
+        & $invokePowerCfg -Target 'Hibernation' -Action 'Disable hibernation (powercfg /h off)' `
+            -Arguments @('/h', 'off')
+    } else {
+        Write-Host 'Battery detected (laptop/mobile system). Keeping hibernation enabled.' -ForegroundColor DarkGray
+    }
+
+    # 8. Re-apply the active power scheme so all index changes take effect immediately
     & $invokePowerCfg -Target 'Active Power Scheme' -Action 'Apply updated power scheme settings' `
         -Arguments @('/setactive', 'SCHEME_CURRENT')
 

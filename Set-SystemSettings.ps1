@@ -69,12 +69,12 @@ function Set-SystemSettings {
     Write-Host 'Disabling Remote Assistance connections...'
     & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' -Name 'fAllowToGetHelp' -Value 0
 
-    # 5. Enable Remote Desktop (without NLA) if the Windows 11 edition supports hosting RDP
+    # 5. Enable Remote Desktop (with Network Level Authentication) if the Windows 11 edition supports hosting RDP
     $editionId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'EditionID' -ErrorAction SilentlyContinue).EditionID
     if ($editionId -and ($editionId -notlike 'Core*')) {
-        Write-Host "Windows edition '$editionId' supports Remote Desktop. Enabling RDP (without NLA)..."
+        Write-Host "Windows edition '$editionId' supports Remote Desktop. Enabling RDP (with NLA)..."
         & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0
-        & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name 'UserAuthentication' -Value 0
+        & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name 'UserAuthentication' -Value 1
 
         if ($PSCmdlet.ShouldProcess('Remote Desktop', 'Enable Windows Firewall rule group')) {
             Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
@@ -102,7 +102,11 @@ function Set-SystemSettings {
     # Turn on "Notify me when a restart is required to finish updating"
     & $setRegDWord -Path $wuUxPath -Name 'RestartNotificationsAllowed2' -Value 1
 
-    # 7. Temporarily disable UCPD (UserChoice Protection Driver) so post-reboot setup can apply Widgets policies
+    # 7. Enable Win32 Long Paths (> 260 characters) for dev/cloud/AI tooling
+    Write-Host 'Enabling Win32 Long Paths...'
+    & $setRegDWord -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -Value 1
+
+    # 8. Temporarily disable UCPD (UserChoice Protection Driver) so post-reboot setup can apply Widgets policies
     #    (Invoke-Win11SystemSetup.ps1 re-enables UCPD once machine-wide setup completes)
     $ucpdRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\UCPD'
     if (Test-Path -Path $ucpdRegPath) {
