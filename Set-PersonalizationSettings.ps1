@@ -122,6 +122,15 @@ function Set-PersonalizationSettings {
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaveTimeOut'   -Value '600'                              -Type String
     Set-RegistryValue -Path $desktopPath -Name 'ScreenSaverIsSecure' -Value '1'                                -Type String
 
+    if ($PSCmdlet.ShouldProcess('Screensaver', 'Apply active=1, timeout=600s, secure=1 via Win32 SystemParametersInfo')) {
+        if ('Win32.DesktopPersonalization' -as [type]) {
+            # Update Win32 in-memory cache + flush to user profile (SPIF_UPDATEINIFILE | SPIF_SENDCHANGE = 0x03)
+            [Win32.DesktopPersonalization]::SystemParametersInfo(0x0011, 1,   $null, 0x03) | Out-Null  # SPI_SETSCREENSAVEACTIVE = 1
+            [Win32.DesktopPersonalization]::SystemParametersInfo(0x000F, 600, $null, 0x03) | Out-Null  # SPI_SETSCREENSAVETIMEOUT = 600s (10 min)
+            [Win32.DesktopPersonalization]::SystemParametersInfo(0x0077, 1,   $null, 0x03) | Out-Null  # SPI_SETSCREENSAVESECURE = 1 (On resume, display logon screen)
+        }
+    }
+
     # 7. Lock screen per-user settings: Metal blue background, disable Spotlight/tips, and remove lock screen widgets
     Write-Host 'Setting per-user lock screen background to Metal blue and disabling lock screen widgets...'
     $lockScreenDir   = Join-Path $env:LOCALAPPDATA 'Win11Config'
@@ -716,13 +725,19 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
         Start-Process 'explorer.exe'
-        Start-Sleep -Seconds 2
+        # Wait for Explorer's shell broker to initialize before launching ms-settings: URIs
+        for ($i = 0; $i -lt 10; $i++) {
+            if (Get-Process -Name 'explorer' -ErrorAction SilentlyContinue) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        Start-Sleep -Seconds 3
     }
 
     # 16. Remind user to confirm default apps for their profile and open Default Apps settings
     Write-Host "`nReminder: Please confirm your default apps in Windows Settings (Brave for web browsing, Okular for .pdf, and 7-Zip for .zip/archives)." -ForegroundColor Yellow
     if ($PSCmdlet.ShouldProcess('ms-settings:defaultapps', 'Open Windows Default Apps settings')) {
-        Start-Process 'ms-settings:defaultapps'
+        # Launch via explorer.exe so URI activation works reliably from an elevated PowerShell 7 prompt
+        Start-Process -FilePath 'explorer.exe' -ArgumentList 'ms-settings:defaultapps'
     }
 
     Write-Host 'Personalization settings module complete.' -ForegroundColor Green
