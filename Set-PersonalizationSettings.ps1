@@ -210,6 +210,16 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
     Set-RegistryValue -Path $storageSensePath -Name '512'  -Value 0  -Type DWord  # Never auto-delete Downloads folder
     Set-RegistryValue -Path $storageSensePath -Name '2048' -Value 7  -Type DWord  # Run every 7 days
 
+    # Set Keyboard repeat delay to Short (0 = shortest / ~250 ms; 3 = longest)
+    Write-Host 'Setting keyboard repeat delay to Short (0)...'
+    Set-RegistryValue -Path 'HKCU:\Control Panel\Keyboard' -Name 'KeyboardDelay' -Value '0' -Type String
+    if ($PSCmdlet.ShouldProcess('Keyboard Repeat Delay', 'Apply shortest repeat delay (0) via Win32 SystemParametersInfo')) {
+        if ('Win32.DesktopPersonalization' -as [type]) {
+            # SPI_SETKEYBOARDDELAY (0x0017), uParam = 0 (Short), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE (0x03)
+            [Win32.DesktopPersonalization]::SystemParametersInfo(0x0017, 0, $null, 0x03) | Out-Null
+        }
+    }
+
     # 11. 24-hour time format (per-user regional format)
     Write-Host 'Configuring 24-hour time format...'
     $intlPath = 'HKCU:\Control Panel\International'
