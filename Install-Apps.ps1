@@ -1,10 +1,11 @@
 function Install-Apps {
     [CmdletBinding(SupportsShouldProcess)]
-    param()
+    param(
+        [string]$DownloadDirectory = 'C:\temp'
+    )
 
     Write-Section 'Installing Additional Non-Winget Applications (Interactive)'
 
-    $desktopDir      = [Environment]::GetFolderPath('Desktop')
     $completedGroups = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     $confirmInstall = {
@@ -23,7 +24,7 @@ function Install-Apps {
     #   Prompt         : Optional custom prompt text shown to the user
     #   ExclusiveGroup : Optional group name; once one app in the group is approved, later apps in the same group are skipped without prompting
     #   DownloadUrl    : Direct download URL for the installer
-    #   FileName       : File name to save to the user's Desktop
+    #   FileName       : File name to save to $DownloadDirectory (default: C:\temp)
     #   Arguments      : Optional arguments to pass to the installer
     #   Wait           : $true to wait for the installer to finish; $false to run non-blocking
     $apps = @(
@@ -65,9 +66,13 @@ function Install-Apps {
             $completedGroups.Add($group) | Out-Null
         }
 
-        $destPath = Join-Path $desktopDir $app['FileName']
+        $destPath = Join-Path $DownloadDirectory $app['FileName']
 
         if ($PSCmdlet.ShouldProcess($destPath, "Download $appName installer from $($app['DownloadUrl'])")) {
+            if (-not (Test-Path -Path $DownloadDirectory)) {
+                New-Item -Path $DownloadDirectory -ItemType Directory -Force | Out-Null
+            }
+
             Write-Host "Downloading $appName installer to $destPath..."
             try {
                 Invoke-WebRequest -Uri $app['DownloadUrl'] -OutFile $destPath

@@ -209,14 +209,15 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'      -Name 'AppCaptureEnabled'         -Value 0 -Type DWord
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\GameBar'                             -Name 'UseNexusForGameBarEnabled' -Value 0 -Type DWord
 
-    # Enable Storage Sense (weekly cleanup of temp files & Recycle Bin > 30 days; never auto-delete Downloads)
-    Write-Host 'Enabling Storage Sense (temp files & Recycle Bin cleanup)...'
+    # Enable Storage Sense (weekly cleanup of temp files, Recycle Bin > 30 days, and Downloads > 30 days)
+    Write-Host 'Enabling Storage Sense (temp files, Recycle Bin > 30 days, and Downloads > 30 days)...'
     $storageSensePath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
     Set-RegistryValue -Path $storageSensePath -Name '01'   -Value 1  -Type DWord  # Enable Storage Sense
     Set-RegistryValue -Path $storageSensePath -Name '04'   -Value 1  -Type DWord  # Clean up temporary files
     Set-RegistryValue -Path $storageSensePath -Name '08'   -Value 1  -Type DWord  # Automatically empty Recycle Bin
+    Set-RegistryValue -Path $storageSensePath -Name '32'   -Value 1  -Type DWord  # Clean up Downloads folder
     Set-RegistryValue -Path $storageSensePath -Name '256'  -Value 30 -Type DWord  # Delete Recycle Bin files older than 30 days
-    Set-RegistryValue -Path $storageSensePath -Name '512'  -Value 0  -Type DWord  # Never auto-delete Downloads folder
+    Set-RegistryValue -Path $storageSensePath -Name '512'  -Value 30 -Type DWord  # Delete Downloads files not opened for > 30 days
     Set-RegistryValue -Path $storageSensePath -Name '2048' -Value 7  -Type DWord  # Run every 7 days
 
     # Set Keyboard repeat delay to Short (0 = shortest / ~250 ms; 3 = longest)
