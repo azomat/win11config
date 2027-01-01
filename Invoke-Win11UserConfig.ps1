@@ -11,6 +11,7 @@
       - OneDrive backup migration, uninstall, policies, and shell folder cleanup
       - Built-in bloatware removal & DISM deprovisioning
       - Winget application installations (letting Winget pick the default scope; skips already-installed machine apps)
+      - Interactive installation of additional non-Winget apps (e.g., Microsoft 365)
       - Per-user TEMP/TMP, theme/colors/accent, Metal blue wallpaper & lock screen, taskbar alignment & pins,
         screensaver, classic context menu, Dynamic Lighting, File Explorer & Control Panel view,
         24-hour time format, Edge policies & Vertical Tabs, PowerToys, default app associations,
@@ -62,6 +63,7 @@ function Set-RegistryValue {
 . (Join-Path $scriptRoot 'Remove-OneDrive.ps1')
 . (Join-Path $scriptRoot 'Remove-WindowsBloatware.ps1')
 . (Join-Path $scriptRoot 'Install-WingetApps.ps1')
+. (Join-Path $scriptRoot 'Install-Apps.ps1')
 . (Join-Path $scriptRoot 'Set-PersonalizationSettings.ps1')
 
 #endregion
@@ -73,6 +75,7 @@ $modules = @(
     @{ Name = 'OneDrive';        Action = { Remove-OneDrive } }
     @{ Name = 'Bloatware';       Action = { Remove-WindowsBloatware } }
     @{ Name = 'WingetApps';      Action = { Install-WingetApps } }
+    @{ Name = 'Apps';            Action = { Install-Apps } }
     @{ Name = 'Personalization'; Action = { Set-PersonalizationSettings } }
 )
 
