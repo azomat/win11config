@@ -40,8 +40,8 @@ function Set-PersonalizationSettings {
         if ($PSCmdlet.ShouldProcess($oldTempDir, 'Delete previous user temp folder')) {
             Write-Host "Cleaning up previous user temp folder: $oldTempDir..."
             Get-ChildItem -Path $oldTempDir -Force -ErrorAction SilentlyContinue |
-                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item -Path $oldTempDir -Force -ErrorAction SilentlyContinue
+                Remove-Item -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+            Remove-Item -Path $oldTempDir -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
         }
     }
 
