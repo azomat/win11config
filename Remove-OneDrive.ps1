@@ -15,10 +15,21 @@ function Remove-OneDrive {
         @{ Name = 'My Video';    Guid = '{35286A68-3C57-41A1-BBB1-0EAE73D76C95}'; SubFolder = 'Videos' }
     )
 
-    if ($Scope -in @('User', 'All')) {
-        # 1. Ensure local folders exist and migrate any files out of OneDrive
-        $oneDriveRoot = $env:OneDrive ?? (Join-Path $env:USERPROFILE 'OneDrive')
+    $oneDriveRoot = $env:OneDrive ?? (Join-Path $env:USERPROFILE 'OneDrive')
 
+    # Helper to force-delete a OneDrive cloud placeholder / OneNote .url / desktop.ini file
+    $removePlaceholderFile = {
+        param([Parameter(Mandatory)][string]$FilePath)
+        & attrib.exe -R -H -S -P -U "$FilePath" 2>$null | Out-Null
+        & fsutil.exe reparsepoint delete "$FilePath" 2>$null | Out-Null
+        Remove-Item -LiteralPath $FilePath -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $FilePath) {
+            & cmd.exe /c "del /f /q /a `"$FilePath`"" 2>$null | Out-Null
+        }
+    }
+
+    if ($Scope -in @('User', 'All')) {
+        # 1. Ensure local folders exist and migrate any real user files out of OneDrive while it is still running
         foreach ($folder in $knownFolders) {
             $localPath = Join-Path $env:USERPROFILE $folder.SubFolder
             if (-not (Test-Path $localPath)) {
@@ -34,9 +45,13 @@ function Remove-OneDrive {
                         Write-Host "Migrating files from $odFolder to $localPath..."
                         & attrib.exe +P -U "$odFolder\*" /S /D 2>$null
                         Get-ChildItem -Path $odFolder -Force -ErrorAction SilentlyContinue | ForEach-Object {
+                            # Skip OneDrive metadata and OneNote web shortcut stubs
+                            if ($_.Name -ieq 'desktop.ini' -or $_.Extension -ieq '.url' -or $_.Name -ieq 'Personal Vault.lnk') {
+                                return
+                            }
                             $dest = Join-Path $localPath $_.Name
                             if (-not (Test-Path $dest)) {
-                                Move-Item -Path $_.FullName -Destination $localPath -Force -ErrorAction SilentlyContinue
+                                Move-Item -LiteralPath $_.FullName -Destination $localPath -Force -ErrorAction SilentlyContinue
                             }
                         }
                     }
@@ -74,25 +89,6 @@ function Remove-OneDrive {
                 if ($PSCmdlet.ShouldProcess("$hkcuRun\$runValue", 'Remove startup entry')) {
                     Remove-ItemProperty -Path $hkcuRun -Name $runValue -ErrorAction SilentlyContinue
                 }
-            }
-        }
-
-        # Clean up per-user OneDrive folders (only remove %USERPROFILE%\OneDrive if empty)
-        $localOdApp = Join-Path $env:LOCALAPPDATA 'Microsoft\OneDrive'
-        if (Test-Path $localOdApp) {
-            if ($PSCmdlet.ShouldProcess($localOdApp, 'Remove directory recursively')) {
-                Remove-Item -Path $localOdApp -Recurse -Force -ErrorAction SilentlyContinue
-            }
-        }
-
-        if ($oneDriveRoot -and (Test-Path $oneDriveRoot)) {
-            $remaining = Get-ChildItem -Path $oneDriveRoot -Force -ErrorAction SilentlyContinue
-            if (-not $remaining) {
-                if ($PSCmdlet.ShouldProcess($oneDriveRoot, 'Remove empty user OneDrive folder')) {
-                    Remove-Item -Path $oneDriveRoot -Force -ErrorAction SilentlyContinue
-                }
-            } else {
-                Write-Warning "Left $oneDriveRoot in place because it still contains files."
             }
         }
     }
@@ -167,6 +163,49 @@ function Remove-OneDrive {
             if (Test-Path $path) {
                 if ($PSCmdlet.ShouldProcess($path, 'Remove directory recursively')) {
                     Remove-Item -Path $path -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    }
+
+    if ($Scope -in @('User', 'All')) {
+        # 8. Clean up per-user OneDrive directories AFTER OneDrive.exe has been stopped and uninstalled
+        $localOdApp = Join-Path $env:LOCALAPPDATA 'Microsoft\OneDrive'
+        if (Test-Path $localOdApp) {
+            if ($PSCmdlet.ShouldProcess($localOdApp, 'Remove directory recursively')) {
+                Remove-Item -Path $localOdApp -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+            }
+        }
+
+        if ($oneDriveRoot -and (Test-Path $oneDriveRoot)) {
+            if ($PSCmdlet.ShouldProcess($oneDriveRoot, 'Remove OneNote shortcuts, cloud placeholders, and empty OneDrive folder')) {
+                # Remove OneNote web shortcuts (*.url), Personal Vault.lnk, and desktop.ini placeholders that block folder deletion
+                $stubFiles = Get-ChildItem -Path $oneDriveRoot -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object {
+                    $_.Name -ieq 'desktop.ini' -or $_.Extension -ieq '.url' -or $_.Name -ieq 'Personal Vault.lnk'
+                }
+                foreach ($stub in $stubFiles) {
+                    & $removePlaceholderFile -FilePath $stub.FullName
+                }
+
+                # Check if any real user files still remain anywhere inside OneDrive
+                $remainingFiles = Get-ChildItem -Path $oneDriveRoot -Recurse -File -Force -ErrorAction SilentlyContinue
+                if (-not $remainingFiles) {
+                    # Strip reparse points/attributes on subfolders and root, then remove
+                    & attrib.exe -R -H -S "$oneDriveRoot\*" /S /D 2>$null | Out-Null
+                    & attrib.exe -R -H -S "$oneDriveRoot" 2>$null | Out-Null
+                    Get-ChildItem -Path $oneDriveRoot -Recurse -Directory -Force -ErrorAction SilentlyContinue |
+                        Sort-Object { $_.FullName.Length } -Descending |
+                        ForEach-Object {
+                            & fsutil.exe reparsepoint delete $_.FullName 2>$null | Out-Null
+                            Remove-Item -LiteralPath $_.FullName -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+                        }
+                    & fsutil.exe reparsepoint delete "$oneDriveRoot" 2>$null | Out-Null
+                    Remove-Item -LiteralPath $oneDriveRoot -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+                    if (Test-Path -LiteralPath $oneDriveRoot) {
+                        & cmd.exe /c "rd /s /q `"$oneDriveRoot`"" 2>$null | Out-Null
+                    }
+                } else {
+                    Write-Warning "Left $oneDriveRoot in place because it still contains user files ($($remainingFiles.Count) file(s))."
                 }
             }
         }
