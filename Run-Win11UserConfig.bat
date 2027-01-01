@@ -24,5 +24,9 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
+:: Allow unsigned local PowerShell 7 scripts (including the Oh My Posh profile) for this user
+:: Note: MSIX/Winget-installed PowerShell 7 blocks -Scope LocalMachine (WindowsApps is read-only), so -Scope CurrentUser is used here
+pwsh.exe -NoProfile -Command "Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force"
+
 pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Invoke-Win11UserConfig.ps1" %*
 exit /b %errorlevel%

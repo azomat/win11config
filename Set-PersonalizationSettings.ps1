@@ -102,10 +102,11 @@ function Set-PersonalizationSettings {
         [Win32.DesktopPersonalization]::SetSysColors(1, [int[]]@(1), [int[]]@(0x006B5C51)) | Out-Null
     }
 
-    # 5. Taskbar: Align left, hide Search box, hide Task View, hide Widgets (HKCU)
-    Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, and Widgets)...'
-    Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarAl'          -Value 0 -Type DWord
-    Set-RegistryValue -Path $explorerAdvPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
+    # 5. Taskbar: Align left, hide Search box, hide Task View, hide Widgets (HKCU), enable Taskbar "End Task"
+    Write-Host 'Configuring taskbar (left alignment; hiding Search, Task View, Widgets; enabling End Task)...'
+    Set-RegistryValue -Path $explorerAdvPath                                        -Name 'TaskbarAl'          -Value 0 -Type DWord
+    Set-RegistryValue -Path $explorerAdvPath                                        -Name 'ShowTaskViewButton' -Value 0 -Type DWord
+    Set-RegistryValue -Path "$explorerAdvPath\TaskbarDeveloperSettings"             -Name 'TaskbarEndTask'     -Value 1 -Type DWord
     Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'SearchboxTaskbarMode' -Value 0 -Type DWord
     try {
         Set-RegistryValue -Path $explorerAdvPath -Name 'TaskbarDa' -Value 0 -Type DWord
@@ -189,6 +190,35 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $controlPanelPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel'
     Set-RegistryValue -Path $controlPanelPath -Name 'StartupPage'      -Value 1 -Type DWord  # Icons view
     Set-RegistryValue -Path $controlPanelPath -Name 'AllItemsIconView' -Value 0 -Type DWord  # Large icons
+
+    # Disable AutoPlay for removable media
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' -Name 'DisableAutoplay' -Value 1 -Type DWord
+
+    # Disable Game DVR / Game Bar background capture (per-user)
+    Write-Host 'Disabling Game DVR / Game Bar background capture...'
+    Set-RegistryValue -Path 'HKCU:\System\GameConfigStore'                                 -Name 'GameDVR_Enabled'           -Value 0 -Type DWord
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'      -Name 'AppCaptureEnabled'         -Value 0 -Type DWord
+    Set-RegistryValue -Path 'HKCU:\Software\Microsoft\GameBar'                             -Name 'UseNexusForGameBarEnabled' -Value 0 -Type DWord
+
+    # Enable Storage Sense (weekly cleanup of temp files & Recycle Bin > 30 days; never auto-delete Downloads)
+    Write-Host 'Enabling Storage Sense (temp files & Recycle Bin cleanup)...'
+    $storageSensePath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
+    Set-RegistryValue -Path $storageSensePath -Name '01'   -Value 1  -Type DWord  # Enable Storage Sense
+    Set-RegistryValue -Path $storageSensePath -Name '04'   -Value 1  -Type DWord  # Clean up temporary files
+    Set-RegistryValue -Path $storageSensePath -Name '08'   -Value 1  -Type DWord  # Automatically empty Recycle Bin
+    Set-RegistryValue -Path $storageSensePath -Name '256'  -Value 30 -Type DWord  # Delete Recycle Bin files older than 30 days
+    Set-RegistryValue -Path $storageSensePath -Name '512'  -Value 0  -Type DWord  # Never auto-delete Downloads folder
+    Set-RegistryValue -Path $storageSensePath -Name '2048' -Value 7  -Type DWord  # Run every 7 days
+
+    # Set Keyboard repeat delay to Short (0 = shortest / ~250 ms; 3 = longest)
+    Write-Host 'Setting keyboard repeat delay to Short (0)...'
+    Set-RegistryValue -Path 'HKCU:\Control Panel\Keyboard' -Name 'KeyboardDelay' -Value '0' -Type String
+    if ($PSCmdlet.ShouldProcess('Keyboard Repeat Delay', 'Apply shortest repeat delay (0) via Win32 SystemParametersInfo')) {
+        if ('Win32.DesktopPersonalization' -as [type]) {
+            # SPI_SETKEYBOARDDELAY (0x0017), uParam = 0 (Short), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE (0x03)
+            [Win32.DesktopPersonalization]::SystemParametersInfo(0x0017, 0, $null, 0x03) | Out-Null
+        }
+    }
 
     # 11. 24-hour time format (per-user regional format)
     Write-Host 'Configuring 24-hour time format...'
@@ -344,9 +374,9 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $powerToysExe = @(
         (Join-Path $env:LOCALAPPDATA 'PowerToys\PowerToys.exe')
         (Join-Path $env:ProgramFiles 'PowerToys\PowerToys.exe')
-    ) | Where-Object { Test-Path -Path $_ } | Select-Object -First 1
+    ) | Where-Object { Test-Path -Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
 
-    if ($powerToysExe -or (Test-Path -Path (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys'))) {
+    if ($powerToysExe -or (Test-Path -Path (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys') -ErrorAction SilentlyContinue)) {
         Write-Host 'Customizing Microsoft.PowerToys...'
 
         Set-RegistryValue -Path 'HKCU:\Software\Sysinternals'        -Name 'EulaAccepted' -Value 1 -Type DWord
@@ -463,10 +493,20 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
             }
         }
 
-        # Detect installed ProgIDs dynamically (falling back to standard defaults)
-        $braveProgId = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
-        if (-not $braveProgId) {
-            $braveProgId = (Get-ItemProperty -Path 'HKCU:\Software\Clients\StartMenuInternet\Brave\Capabilities\URLAssociations' -Name 'https' -ErrorAction SilentlyContinue).https
+        # Detect installed ProgIDs dynamically using StrictMode-safe lookups (falling back to standard defaults)
+        $braveProgId = $null
+        foreach ($clientsRoot in @('HKLM:\SOFTWARE\Clients\StartMenuInternet', 'HKCU:\Software\Clients\StartMenuInternet')) {
+            if (-not (Test-Path -Path $clientsRoot -ErrorAction SilentlyContinue)) { continue }
+            $braveKeys = Get-ChildItem -Path $clientsRoot -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like '*Brave*' }
+            foreach ($key in $braveKeys) {
+                $urlAssocPath = Join-Path $key.PSPath 'Capabilities\URLAssociations'
+                $candidate    = Get-ItemPropertyValue -Path $urlAssocPath -Name 'https' -ErrorAction SilentlyContinue
+                if ($candidate) {
+                    $braveProgId = $candidate
+                    break
+                }
+            }
+            if ($braveProgId) { break }
         }
         if (-not $braveProgId) { $braveProgId = 'BraveHTML' }
 
@@ -474,10 +514,10 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         foreach ($hive in @('HKLM:\SOFTWARE', 'HKCU:\Software')) {
             $regApps = Get-ItemProperty -Path "$hive\RegisteredApplications" -ErrorAction SilentlyContinue
             if ($regApps) {
-                $okularCapPath = ($regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1).Value
-                if ($okularCapPath) {
-                    $rootHive = if ($hive.StartsWith('HKLM:')) { 'HKLM:' } else { 'HKCU:' }
-                    $okularProgId = (Get-ItemProperty -Path "$rootHive\$okularCapPath\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue).'.pdf'
+                $okularProp = $regApps.PSObject.Properties | Where-Object { $_.Name -like '*Okular*' } | Select-Object -First 1
+                if ($okularProp -and $okularProp.Value) {
+                    $rootHive     = if ($hive.StartsWith('HKLM:')) { 'HKLM:' } else { 'HKCU:' }
+                    $okularProgId = Get-ItemPropertyValue -Path "$rootHive\$($okularProp.Value)\FileAssociations" -Name '.pdf' -ErrorAction SilentlyContinue
                     if ($okularProgId) { break }
                 }
             }
@@ -520,13 +560,31 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         Write-Warning "Failed to configure default app associations: $($_.Exception.Message)"
     }
 
-    # --- Microsoft Windows Terminal ---
-    Write-Host 'Setting Windows Terminal default profile to PowerShell 7...'
+    # --- Hack Nerd Font & Microsoft Windows Terminal ---
+    $ompExe = @(
+        (Get-Command -Name 'oh-my-posh' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+        (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin\oh-my-posh.exe')
+        (Join-Path $env:ProgramFiles 'oh-my-posh\bin\oh-my-posh.exe')
+    ) | Where-Object { $_ -and (Test-Path -Path $_ -ErrorAction SilentlyContinue) } | Select-Object -First 1
+
+    if ($ompExe) {
+        Write-Host 'Installing Hack Nerd Font via Oh My Posh...'
+        if ($PSCmdlet.ShouldProcess('Hack Nerd Font', 'Install Nerd Font via oh-my-posh')) {
+            & $ompExe font install Hack
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "oh-my-posh font install Hack returned exit code $LASTEXITCODE."
+            }
+        }
+    } else {
+        Write-Warning 'oh-my-posh.exe not found; skipping Hack Nerd Font installation.'
+    }
+
+    Write-Host 'Setting Windows Terminal default profile to PowerShell 7 and default font to Hack Nerd Font...'
     $wtSettingsDir   = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
     $wtSettingsFile  = Join-Path $wtSettingsDir 'settings.json'
     $pwshProfileGuid = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
 
-    if ($PSCmdlet.ShouldProcess($wtSettingsFile, "Set defaultProfile to PowerShell 7 ($pwshProfileGuid)")) {
+    if ($PSCmdlet.ShouldProcess($wtSettingsFile, "Set defaultProfile to PowerShell 7 ($pwshProfileGuid) and default font to Hack Nerd Font")) {
         if (-not (Test-Path -Path $wtSettingsDir)) {
             New-Item -Path $wtSettingsDir -ItemType Directory -Force | Out-Null
         }
@@ -545,8 +603,72 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
             $wtSettings = @{}
         }
 
-        $wtSettings['defaultProfile'] = $pwshProfileGuid
+        if (-not $wtSettings.ContainsKey('profiles') -or $wtSettings['profiles'] -isnot [hashtable]) {
+            $wtSettings['profiles'] = @{}
+        }
+        if (-not $wtSettings['profiles'].ContainsKey('defaults') -or $wtSettings['profiles']['defaults'] -isnot [hashtable]) {
+            $wtSettings['profiles']['defaults'] = @{}
+        }
+        if (-not $wtSettings['profiles']['defaults'].ContainsKey('font') -or $wtSettings['profiles']['defaults']['font'] -isnot [hashtable]) {
+            $wtSettings['profiles']['defaults']['font'] = @{}
+        }
+
+        $wtSettings['defaultProfile']                       = $pwshProfileGuid
+        $wtSettings['profiles']['defaults']['font']['face'] = 'Hack Nerd Font'
         $wtSettings | ConvertTo-Json -Depth 10 | Set-Content -Path $wtSettingsFile -Encoding UTF8
+    }
+
+    # --- Oh My Posh (PowerShell 7 current user profile: $PROFILE) ---
+    $ompProfileLines = @(
+        '$env:VIRTUAL_ENV_DISABLE_PROMPT = 1'
+        'oh-my-posh init pwsh --config "negligible" | Invoke-Expression'
+    )
+
+    # Target $PROFILE (Microsoft.PowerShell_profile.ps1) and also the local Documents\PowerShell\Microsoft.PowerShell_profile.ps1
+    # in case Remove-OneDrive redirected Documents earlier in the same PowerShell session
+    $localPsProfile = Join-Path $env:USERPROFILE 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1'
+    $profileTargets = @([string]$PROFILE, $localPsProfile) |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+        Select-Object -Unique
+
+    foreach ($psProfilePath in $profileTargets) {
+        Write-Host "Configuring Oh My Posh in PowerShell profile: $psProfilePath"
+        if ($PSCmdlet.ShouldProcess($psProfilePath, 'Ensure PowerShell profile exists and add Oh My Posh initialization')) {
+            if (-not (Test-Path -Path $psProfilePath -PathType Leaf)) {
+                New-Item -Path $psProfilePath -Type File -Force | Out-Null
+            }
+
+            $existingProfile = Get-Content -Path $psProfilePath -Raw -ErrorAction SilentlyContinue
+            foreach ($line in $ompProfileLines) {
+                if (-not $existingProfile -or ($existingProfile -notmatch [regex]::Escape($line))) {
+                    Add-Content -Path $psProfilePath -Value $line -Encoding UTF8
+                }
+            }
+        }
+    }
+
+    # --- Git global defaults ---
+    $gitExe = @(
+        (Get-Command -Name 'git' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+        (Join-Path $env:ProgramFiles 'Git\cmd\git.exe')
+    ) | Where-Object { $_ -and (Test-Path -Path $_ -ErrorAction SilentlyContinue) } | Select-Object -First 1
+
+    if ($gitExe) {
+        Write-Host 'Configuring Git global defaults...'
+        $gitDefaults = [ordered]@{
+            'core.longpaths'     = 'true'
+            'init.defaultBranch' = 'main'
+            'core.autocrlf'      = 'true'
+            'credential.helper'  = 'manager'
+        }
+        foreach ($key in $gitDefaults.Keys) {
+            $val = $gitDefaults[$key]
+            if ($PSCmdlet.ShouldProcess("git config --global $key", "Set to '$val'")) {
+                & $gitExe config --global $key $val
+            }
+        }
+    } else {
+        Write-Host 'git.exe not found; skipping Git global defaults.' -ForegroundColor DarkGray
     }
 
     # --- Open-Shell ---
@@ -594,6 +716,13 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
         Write-Host 'Restarting Windows Explorer...'
         Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
         Start-Process 'explorer.exe'
+        Start-Sleep -Seconds 2
+    }
+
+    # 16. Remind user to confirm default apps for their profile and open Default Apps settings
+    Write-Host "`nReminder: Please confirm your default apps in Windows Settings (Brave for web browsing, Okular for .pdf, and 7-Zip for .zip/archives)." -ForegroundColor Yellow
+    if ($PSCmdlet.ShouldProcess('ms-settings:defaultapps', 'Open Windows Default Apps settings')) {
+        Start-Process 'ms-settings:defaultapps'
     }
 
     Write-Host 'Personalization settings module complete.' -ForegroundColor Green

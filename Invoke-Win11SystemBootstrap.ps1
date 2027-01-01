@@ -9,7 +9,7 @@
       - Installs PowerShell 7 via Winget
       - Creates C:\temp and sets System (Machine) TEMP/TMP
       - Configures a fixed 8 GB pagefile
-      - Disables Remote Assistance, enables RDP (without NLA) on supported editions
+      - Disables Remote Assistance, enables RDP (with NLA) on supported editions
       - Configures Windows Update advanced options
       - Temporarily disables UCPD so Stage 2 can apply Widgets policies
       - Reboots the computer so the pagefile and UCPD changes take effect
